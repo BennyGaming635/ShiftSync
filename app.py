@@ -444,6 +444,27 @@ def finish_holiday_refresh():
         record('holidays', 'Could not apply official dates. Review the saved calendar.', False)
 
 
+def start_update_check():
+    global update_job, next_update_check
+    if update_job is not None:
+        return
+    update_job = update_worker.submit(check_release, update_token)
+    next_update_check = time.monotonic() + 86400
+
+
+def finish_update_check():
+    global update_job, update_result
+    if update_job is None or not update_job.done():
+        return
+    job, update_job = update_job, None
+    try:
+        update_result = job.result()
+    except ValueError as error:
+        update_result = {'message': str(error)}
+    except Exception:
+        update_result = {'message': 'GitHub returned release information Shift Sync could not read.'}
+
+
 def claim_combo_reminders():
     global reminded
     if not settings['combo_reminders']:
@@ -813,6 +834,9 @@ if __name__ == '__main__':
         if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
             start_holiday_refresh()
         finish_holiday_refresh()
+        if update_token and time.monotonic() >= next_update_check:
+            start_update_check()
+        finish_update_check()
         if settings['feed'] and time.monotonic() >= next_poll:
             try:
                 pull()
