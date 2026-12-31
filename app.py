@@ -509,6 +509,17 @@ def pull(*, manual=False):
         update_outputs()
 
 
+def save_store(name, profile):
+    stores = dict(settings['stores'])
+    if profile is None:
+        stores.pop(store_key(name), None)
+    else:
+        stores[store_key(name)] = validate_store(name, profile)
+    updated = {**settings, 'stores': stores}
+    write_private(state_path, updated)
+    settings.update(updated)
+
+
 def worked_card(entry):
     if entry is None:
         return None
@@ -660,7 +671,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k != 'roster_page'}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])
@@ -715,6 +726,8 @@ class Handler(BaseHTTPRequestHandler):
                 apple = None
             elif self.path == '/calendar':
                 run_destination('calendar', push_calendar, raise_on_failure=True)
+            elif self.path == '/store':
+                save_store(payload['name'], payload.get('profile'))
             elif self.path == '/worked':
                 set_worked(payload['uid'], payload.get('actual'))
             elif self.path == '/breaks':
