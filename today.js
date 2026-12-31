@@ -126,12 +126,17 @@ async function openShiftPanel(shift) {
   put('shiftPanelRoster',shiftTime(shift.begin)+' to '+shiftTime(shift.end));
   put('shiftPanelBreaks',breaksText(shift.breaks));
   put('shiftPanelWorked',shift.worked ? shiftTime(shift.worked.begin)+' to '+shiftTime(shift.worked.end) : 'No worked times recorded');
-  put('shiftPanelWorkedBreaks',shift.worked ? breaksText(shift.worked.breaks) : '');
+  const logged = shift.worked?.clock_breaks || [];
+  const workedBreaks = shift.punch ? breaksText(shift.worked.breaks) :
+    logged.map(entry=>entry.begin.slice(11,16)+'–'+entry.end.slice(11,16)+' '+(entry.paid?'paid':'unpaid')).join(' · ');
+  put('shiftPanelWorkedBreaks',shift.worked ? workedBreaks || 'No breaks recorded' : '');
   put('shiftPanelNotes',[shift.combo,shift.notes].filter(Boolean).join('\n'));
   put('shiftPanelPay','Checking workbook rates…');
   el('shiftPanelEditBreak').hidden=Boolean(shift.retired);
   el('shiftPanelEditBreak').onclick=()=>{el('shiftPanel').close();editBreak(shift);};
   el('shiftPanelEditWorked').onclick=()=>{el('shiftPanel').close();editWorked(shift);};
+  el('shiftPanelLogBreaks').hidden=Date.parse((shift.worked || shift).end)>Date.now();
+  el('shiftPanelLogBreaks').onclick=()=>{el('shiftPanel').close();logActualBreaks(shift);};
   el('shiftPanel').showModal();
   try {
     const response=await localRequest('/shift-estimate',{
@@ -143,4 +148,45 @@ async function openShiftPanel(shift) {
   } catch {
     if(inspectedShift===shift.uid) put('shiftPanelPay','Shift estimate unavailable.');
   }
+}
+
+let breakLogShift;
+function actualBreakRow(entry = {}) {
+  const row = document.createElement('div');
+  row.className = 'break-row';
+  for (const [name,label] of [['begin','Break start'],['end','Break end']]) {
+    const wrapper = document.createElement('label');
+    wrapper.textContent = label;
+    const field = document.createElement('input');
+    field.type = 'datetime-local';
+    field.name = name;
+    field.required = true;
+    field.value = entry[name]?.slice(0,16) || '';
+    wrapper.append(field);
+    row.append(wrapper);
+  }
+  const type = document.createElement('label');
+  type.textContent = 'Break type';
+  const select = document.createElement('select');
+  select.name = 'paid';
+  select.add(new Option('Unpaid meal','false',false,!entry.paid));
+  select.add(new Option('Paid rest','true',false,Boolean(entry.paid)));
+  type.append(select);
+  row.append(type,button('Remove',()=>row.remove()));
+  el('actualBreakRows').append(row);
+}
+function logActualBreaks(shift) {
+  breakLogShift = shift;
+  const hours = shift.worked || shift;
+  const clockSource = shift.worked ? 'Worked shift' : 'Using rostered start and finish';
+  put('actualBreakShift',clockSource+' · '+shiftTime(hours.begin)+' to '+shiftTime(hours.end));
+  const recorded = shift.punch ? shift.worked.breaks.reduce((minutes,entry)=>minutes+entry.minutes,0) : 0;
+  put('actualBreakNote',recorded ? 'MyJob supplied '+recorded+' break minutes. Enter the times you took each break.' :
+    'Enter the start and finish of each break you took.');
+  put('actualBreakError','');
+  el('actualBreakRows').replaceChildren();
+  const entries = shift.punch ? [] : shift.worked?.clock_breaks || [];
+  if (entries.length) entries.forEach(actualBreakRow);
+  else actualBreakRow();
+  el('actualBreakDialog').showModal();
 }

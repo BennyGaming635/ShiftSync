@@ -861,8 +861,19 @@ def save_payslip(week, payload):
 def worked_card(entry):
     if entry is None:
         return None
-    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(store_zone(settings, entry['shift']['location'])).isoformat()
-                for key in ('begin', 'end')}, 'breaks': entry['breaks']}
+    item = entry['shift']
+    timezone_at_store = store_zone(settings, item['location'])
+    begin = datetime.fromisoformat(item['begin'])
+    return {
+        'begin': begin.astimezone(timezone_at_store).isoformat(),
+        'end': datetime.fromisoformat(item['end']).astimezone(timezone_at_store).isoformat(),
+        'breaks': entry['breaks'],
+        'clock_breaks': [{
+            'begin': (begin + timedelta(minutes=interval['after'])).astimezone(timezone_at_store).isoformat(),
+            'end': (begin + timedelta(minutes=interval['after'] + interval['minutes'])).astimezone(timezone_at_store).isoformat(),
+            'paid': interval['paid'],
+        } for interval in entry['breaks']],
+    }
 
 
 def status():
@@ -929,8 +940,10 @@ def shift_estimate(uid):
 def set_worked(uid, payload):
     entries = dict(roster_state.get('worked', {}))
     item = next((item for item in shifts if item['uid'] == uid), None)
-    if item is None and uid in entries:
-        item = entries[uid]['shift']
+    if item is None:
+        actuals, _ = pay_actuals()
+        if uid in actuals:
+            item = actuals[uid]['shift']
     if item is None:
         raise ValueError('This shift is no longer available.')
     if payload is None:

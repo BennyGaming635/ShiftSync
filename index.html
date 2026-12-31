@@ -202,7 +202,17 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
   <p id="shiftPanelStore"></p>
   <div class="shift-panel-grid"><section class="card"><h3>Rostered</h3><p id="shiftPanelRoster"></p><p id="shiftPanelBreaks"></p></section><section class="card"><h3>Worked</h3><p id="shiftPanelWorked"></p><p id="shiftPanelWorkedBreaks"></p></section></div>
   <p id="shiftPanelNotes" class="shift-panel-notes"></p><p id="shiftPanelPay" role="status"></p>
-  <div class="dialog-foot"><button id="shiftPanelEditBreak">Edit rostered breaks</button><button id="shiftPanelEditWorked" class="primary">Edit worked hours</button></div>
+  <div class="dialog-foot"><button id="shiftPanelEditBreak">Edit rostered breaks</button><button id="shiftPanelEditWorked">Edit worked hours</button><button id="shiftPanelLogBreaks" class="primary">Log breaks</button></div>
+</dialog>
+
+<dialog id="actualBreakDialog" aria-labelledby="actualBreakTitle">
+  <div class="section-head"><h2 id="actualBreakTitle">Log breaks</h2><button type="button" data-close="actualBreakDialog">Close</button></div>
+  <p id="actualBreakShift"></p><p id="actualBreakNote"></p>
+  <form id="actualBreakForm">
+    <div id="actualBreakRows"></div>
+    <p id="actualBreakError" class="error" role="status"></p>
+    <div class="dialog-foot"><button id="addActualBreak" type="button">Add break</button><button class="primary">Save breaks</button></div>
+  </form>
 </dialog>
 
 <dialog class="update-sheet" id="updateDialog" aria-labelledby="updateTitle">

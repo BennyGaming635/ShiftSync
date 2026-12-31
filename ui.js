@@ -956,3 +956,22 @@ setInterval(() => {
   refresh();
   if (!window.shiftSyncInstalled && rosterReady && current && !current.feed_saved && Date.now() >= nextPull) pullRoster();
 }, 10000);
+
+el('addActualBreak').onclick = () => {
+  if (el('actualBreakRows').children.length < 12) actualBreakRow();
+};
+el('actualBreakForm').onsubmit = async event => {
+  event.preventDefault();
+  const hours = breakLogShift.worked || breakLogShift;
+  const clock_breaks = Array.from(el('actualBreakRows').children, row => ({
+    begin:row.querySelector('[name=begin]').value,
+    end:row.querySelector('[name=end]').value,
+    paid:row.querySelector('[name=paid]').value === 'true'
+  }));
+  const actual = {begin:hours.begin.slice(0,16),end:hours.end.slice(0,16),clock_breaks};
+  if (await post('worked',{uid:breakLogShift.uid,actual},'Actual breaks saved.','actualBreakError')) {
+    el('actualBreakDialog').close();
+    const refreshed = current.shifts.find(shift => shift.uid === breakLogShift.uid);
+    if (refreshed) openShiftPanel(refreshed);
+  }
+};

@@ -33,6 +33,21 @@ def validate_breaks(entries, duration):
     return [{key: entry[key] for key in ('after', 'minutes', 'paid')} for entry in ordered]
 
 
+def clock_breaks(entries, begin, zone):
+    if not isinstance(entries, list) or len(entries) > 12:
+        raise ValueError('Enter up to twelve breaks for this shift.')
+    result = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError('Enter a start, finish and type for each break.')
+        start = worked_time(entry.get('begin'), zone)
+        end = worked_time(entry.get('end'), zone)
+        result.append({'after': (start - begin) // timedelta(minutes=1),
+                       'minutes': (end - start) // timedelta(minutes=1),
+                       'paid': entry.get('paid')})
+    return result
+
+
 def worked_entry(item, payload, zone, now=None):
     now = now or datetime.now(timezone.utc)
     begin = worked_time(payload.get('begin'), zone)
@@ -44,8 +59,10 @@ def worked_entry(item, payload, zone, now=None):
         raise ValueError('A worked shift must last between 1 minute and 24 hours.')
     if abs((begin - datetime.fromisoformat(item['begin'])).total_seconds()) > 86400:
         raise ValueError('The worked start must be within 24 hours of the scheduled start.')
+    breaks = (clock_breaks(payload['clock_breaks'], begin, zone)
+              if 'clock_breaks' in payload else payload.get('entries'))
     return {'shift': {**item, 'begin': begin.isoformat(), 'end': end.isoformat()},
-            'breaks': validate_breaks(payload.get('entries'), duration)}
+            'breaks': validate_breaks(breaks, duration)}
 
 
 def worked_roster(shifts, entries, overrides):
