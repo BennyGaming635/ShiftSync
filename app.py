@@ -529,6 +529,21 @@ def status():
                 holiday_refreshing=holiday_job is not None)
 
 
+def set_worked(uid, payload):
+    entries = dict(roster_state.get('worked', {}))
+    item = next((item for item in shifts if item['uid'] == uid), None)
+    if item is None and uid in entries:
+        item = entries[uid]['shift']
+    if item is None:
+        raise ValueError('This shift is no longer available.')
+    if payload is None:
+        entries.pop(uid, None)
+    else:
+        entries[uid] = worked_entry(item, payload, zone())
+    worked_roster(shifts, entries, roster_state['overrides'])
+    save_roster({**roster_state, 'worked': entries})
+
+
 def set_breaks(uid, entries):
     item = next((item for item in shifts if item['uid'] == uid), None)
     if item is None:
@@ -537,22 +552,7 @@ def set_breaks(uid, entries):
     if entries is None:
         overrides.pop(uid, None)
     else:
-        if not isinstance(entries, list) or len(entries) > 12:
-            raise ValueError('Enter up to twelve breaks for this shift.')
-        if any(not isinstance(entry, dict) or type(entry.get('after')) is not int or
-               type(entry.get('minutes')) is not int or type(entry.get('paid')) is not bool
-               for entry in entries):
-            raise ValueError('Break timing must be entered in whole minutes.')
-        entries = sorted(entries, key=lambda entry: entry['after'])
-        end = 0
-        for entry in entries:
-            after, minutes = entry['after'], entry['minutes']
-            if after < end or minutes <= 0 or after + minutes > duration(item):
-                raise ValueError('Breaks must fit within the shift and cannot overlap.')
-            end = after + minutes
-        if sum(entry['minutes'] for entry in entries if not entry['paid']) >= duration(item):
-            raise ValueError('Unpaid breaks must leave some paid time in the shift.')
-        overrides[uid] = [{key: entry[key] for key in ('after', 'minutes', 'paid')} for entry in entries]
+        overrides[uid] = validate_breaks(entries, duration(item))
     save_roster({**roster_state, 'overrides': overrides})
 
 
@@ -697,6 +697,8 @@ class Handler(BaseHTTPRequestHandler):
                 apple = None
             elif self.path == '/calendar':
                 run_destination('calendar', push_calendar, raise_on_failure=True)
+            elif self.path == '/worked':
+                set_worked(payload['uid'], payload.get('actual'))
             elif self.path == '/breaks':
                 set_breaks(payload['uid'], payload['entries'])
             elif self.path == '/read-alerts':
