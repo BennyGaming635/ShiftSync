@@ -33,6 +33,23 @@ function makeRows(id, entries) {
     return row;
   }));
 }
+const aud = new Intl.NumberFormat('en-AU', {style:'currency', currency:'AUD'});
+function currency(value) { return aud.format(value / 100); }
+function renderAmounts() {
+  const weeks = Object.keys(current.pay_amounts || {}).reverse();
+  const selector = el('amountWeek');
+  const selected = weeks.includes(selector.value) ? selector.value : weeks[0];
+  selector.replaceChildren(...weeks.map(week => new Option(week, week, false, week === selected)));
+  const amount = current.pay_amounts?.[selected];
+  el('amountTable').hidden = !amount || Boolean(amount.missing);
+  put('amountStatus', amount?.missing || (amount ? 'Rates effective ' + amount.rate_week + '. Overtime remains a manual Excel adjustment.' : 'Refresh the roster to estimate pay.'));
+  if (!amount || amount.missing) return;
+  makeRows('amountTable', [...Object.entries(amount.categories), ['Allowances',amount.allowances],
+    ['Gross estimate', amount.gross],['Deductions',amount.deductions],['Net estimate',amount.net]]
+    .map(([name, value]) => [name, currency(value)]));
+}
+el('amountWeek').onchange = renderAmounts;
+
 function holidayTime(minutes) {
   return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
 }
@@ -134,6 +151,7 @@ function render(data) {
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
   put('excelStatus', data.results.excel || data.workbook + ' in Downloads');
   renderHolidays();
+  renderAmounts();
   put('holidayUpdate', data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
     data.results.holidays || 'Fair Work dates are checked daily when enabled.');
   el('refreshHolidays').disabled = data.holiday_refreshing;
