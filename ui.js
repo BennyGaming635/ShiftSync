@@ -652,8 +652,41 @@ desktop?.addEventListener('message', async ({data}) => {
     desktop.postMessage({action:'accepted'});
   }
 });
-el('excelButton').onclick = () => post('excel', {}, 'Excel update finished.');
-el('calendarButton').onclick = () => post('calendar', {}, 'Apple Calendar sync finished.');
+let pendingSync;
+async function previewSync(destination) {
+  if (busy) return;
+  pendingSync = null;
+  el('syncPreviewTable').hidden = true;
+  el('confirmSyncPreview').disabled = true;
+  put('syncPreviewTitle', destinations[destination] + ' preview');
+  put('syncPreviewStatus', 'Checking for changes…');
+  el('syncPreviewDialog').showModal();
+  busy = true;
+  requestVersion++;
+  try {
+    const response = await localRequest('/sync-preview', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({destination})
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    pendingSync = {destination, plan:result.plan};
+    makeRows('syncPreviewTable', result.plan.map(row => [row.action,row.item,row.detail]));
+    el('syncPreviewTable').hidden = !result.plan.length;
+    const count = result.plan.filter(row => row.action !== 'Skip').length;
+    put('syncPreviewStatus', count ? count + (count === 1 ? ' change ready.' : ' changes ready.') : 'No changes to apply.');
+    el('confirmSyncPreview').disabled = !count;
+  } catch(error) {
+    put('syncPreviewStatus',error.message);
+  } finally { busy = false; }
+}
+el('confirmSyncPreview').onclick = async () => {
+  if (!pendingSync) return;
+  el('confirmSyncPreview').disabled = true;
+  if (await post(pendingSync.destination,{plan:pendingSync.plan},'Sync finished.','syncPreviewStatus'))
+    el('syncPreviewDialog').close();
+};
+el('excelButton').onclick = () => previewSync('excel');
+el('calendarButton').onclick = () => previewSync('calendar');
 el('readAlerts').onclick = () => post('read-alerts', {}, 'Roster alerts marked as read.');
 el('refreshHolidays').onclick = () => post('refresh-holidays', {}, 'Checking official holiday dates.');
 el('startWithWindows').onchange = event => desktop?.postMessage({action:'startup', enabled:event.currentTarget.checked});
