@@ -150,6 +150,7 @@ function render(data) {
     const actions = document.createElement('div');
     actions.className = 'actions';
     if (!shift.retired) actions.append(edit);
+    if (shift.location) actions.append(button('Store', () => openStore(shift.location)));
     if (shift.worked || Date.parse(shift.begin) <= Date.now()) actions.append(button('Worked hours', () => editWorked(shift)));
     return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), actions];
   }));
@@ -457,6 +458,43 @@ el('breakForm').onsubmit = event => {
     paid:row.querySelector('[name=paid]').value === 'true'
   }));
   saveBreaks(entries);
+};
+
+function storeOptions(selected = []) {
+  const form = el('storeForm');
+  const areas = current.holiday_regions[form.elements.jurisdiction.value] || [];
+  form.elements.areas.replaceChildren(...areas.map(area => new Option(area, area, false, selected.includes(area))));
+}
+function openStore(name = '') {
+  el('settingsDialog').close();
+  const form = el('storeForm');
+  const fallback = Object.values(current.settings.stores)[0]?.name;
+  name ||= fallback || '';
+  const profile = current.settings.stores[name.trim().replace(/\s+/g,' ').toLowerCase()] || {};
+  form.elements.name.value = name;
+  form.elements.address.value = profile.address || '';
+  form.elements.zone.value = profile.zone || '';
+  form.elements.jurisdiction.replaceChildren(new Option('Use default work region',''),
+    ...Object.entries(current.jurisdictions).map(([code, info]) => new Option(info[0], code)));
+  form.elements.jurisdiction.value = profile.jurisdiction || '';
+  storeOptions(profile.holiday_areas || []);
+  el('removeStore').hidden = !profile.name;
+  put('storeError','');
+  el('storeDialog').showModal();
+}
+el('storesOpen').onclick = () => openStore();
+el('storeForm').elements.jurisdiction.onchange = () => storeOptions();
+el('storeForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, address, zone, jurisdiction } = Object.fromEntries(new FormData(form));
+  const holiday_areas = Array.from(form.elements.areas.selectedOptions, option => option.value);
+  if (await post('store', {name, profile:{address, zone, jurisdiction, holiday_areas}}, 'Store saved.', 'storeError'))
+    el('storeDialog').close();
+};
+el('removeStore').onclick = async () => {
+  if (await post('store', {name:el('storeForm').elements.name.value, profile:null}, 'Store defaults restored.', 'storeError'))
+    el('storeDialog').close();
 };
 
 function editWorked(shift) {
