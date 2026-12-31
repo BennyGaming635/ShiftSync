@@ -43,6 +43,12 @@ def plan(channel, manual):
     major, minor, patch = map(int, regular['tag_name'][1:].split('.')) if regular else (1, 5, 0)
     version = f'{major}.{minor}.{patch + 1}'
     if channel == 'beta':
+        reg_source = git('show', 'origin/reg:updates.py')
+        pinned = re.search(r"^VERSION = '(\d+)\.(\d+)\.(\d+)'$", reg_source, re.M)
+        if pinned:
+            reg_major, reg_minor, reg_patch = map(int, pinned.groups())
+            major, minor, patch = max((major, minor, patch), (reg_major, reg_minor, reg_patch))
+            version = f'{major}.{minor}.{patch + 1}'
         version += '-beta.' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M')
     emit('run', 'true')
     emit('sha', sha)
