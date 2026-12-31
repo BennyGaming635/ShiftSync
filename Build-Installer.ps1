@@ -33,6 +33,7 @@ try {
         '--distpath', "$build/python", '--workpath', "$build/pyinstaller", '--specpath', $build,
         '--icon', "$PSScriptRoot/ShiftSync.ico", '--add-data', "$PSScriptRoot/index.html;.",
         '--add-data', "$PSScriptRoot/ui.js;.", '--add-data', "$PSScriptRoot/australian_holidays.json;.",
+        '--add-data', "$PSScriptRoot/templates/weekly-pay.xlsx;templates",
         '--collect-data', 'tzdata', '--collect-submodules', 'caldav',
         '--hidden-import', 'win32timezone', '--copy-metadata', 'caldav', "$PSScriptRoot/app.py"
     )
