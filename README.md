@@ -48,3 +48,8 @@ Use the preview before enabling automatic writes for Excel or Apple Calendar.
 ## Build from source
 
 For the Windows installer, use Python, the .NET SDK, Inno Setup and the Microsoft Evergreen WebView2 bootstrapper. Run `Build-Installer.ps1 -InnoCompiler <ISCC.exe> -WebViewBootstrapper <WebView2 installer>`. It runs the Calendar tests and bundles the CalDAV client, Windows desktop app and installer. Local rosters, settings and credentials stay outside Git and the installer.
+
+
+### Worked shifts
+
+Use **Worked hours** on a past shift to enter the actual start, finish and paid or unpaid breaks. The Pay preview and Excel export use those edits. Apple Calendar and roster reminders continue to use the scheduled shift. Use **Use rostered hours** to clear a worked entry. Existing workbook weeks marked paid or manually maintained retain their protections.
