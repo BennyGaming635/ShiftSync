@@ -194,7 +194,10 @@ function render(data) {
   put('rosterStatus', data.results.roster || 'Connect MyJob to load your shifts.');
   el('myjobSignIn').hidden = !data.myjob_sign_in;
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
-  put('excelStatus', data.results.excel || data.workbook + ' in Downloads');
+  put('excelStatus', data.workbook + ' in Downloads' + (data.results.excel ? ' · ' + data.results.excel : ''));
+  put('setupWorkbookStatus', data.workbook_ready ? 'Current tracker: ' + data.workbook : 'No tracker is ready. Create a simple workbook or keep the existing one when available.');
+  el('setupOpenWorkbook').disabled = !data.workbook_ready || !desktop;
+  el('openPayWorkbook').disabled = !data.workbook_ready || !desktop;
   renderHolidays();
   renderAmounts();
   renderUpdates(data.updates);
@@ -267,6 +270,7 @@ const setupPages = [
   ['✓', 'Welcome to Shift Sync', 'Your roster, calendar and pay tracker in one place.'],
   ['◷', 'Connect MyJob', 'Bring in your roster from the pop-up. You can also connect later.'],
   ['Ⅱ', 'Set your breaks', 'Choose your default meal duration and long-shift pattern.'],
+  ['▤', 'Choose an Excel tracker', 'Keep your current workbook or create a simpler one.'],
   ['↔', 'Choose what to sync', 'Connect Apple Calendar or turn on automatic Excel updates.']
 ];
 function showStep(index) {
@@ -385,6 +389,12 @@ form.onsubmit = async event => {
   }
 };
 el('restartSetup').onclick = openSetup;
+el('switchTracker').onclick = () => {openSetup(); showStep(3);};
+el('setupExistingWorkbook').onclick = () => post('setup-workbook', {choice:'existing'}, 'Existing tracker selected.');
+el('setupSimpleWorkbook').onclick = () => post('setup-workbook', {choice:'simple'}, 'Simple tracker ready in Downloads.');
+function openWorkbook() { desktop?.postMessage({action:'open-workbook'}); }
+el('setupOpenWorkbook').onclick = openWorkbook;
+el('openPayWorkbook').onclick = openWorkbook;
 
 function showApple() {
   put('appleError','');

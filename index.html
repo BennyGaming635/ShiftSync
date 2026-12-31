@@ -35,6 +35,11 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
         <p>Shift Sync applies your break table to each shift. Edit the break times on a shift when the roster specifies something different.</p>
       </div>
       <div data-step="3" hidden>
+        <p id="setupWorkbookStatus" role="status"></p>
+        <div class="actions"><button id="setupExistingWorkbook" type="button">Use existing workbook</button><button id="setupSimpleWorkbook" type="button">Create simple workbook</button><button id="setupOpenWorkbook" type="button">Open in Excel</button></div>
+        <p>Create a blank two-sheet tracker in Downloads. Enter your rates on its Rates tab, then use Shift Sync to fill the Weekly pay tab.</p>
+      </div>
+      <div data-step="4" hidden>
         <div class="actions"><button id="setupApple" type="button">Connect Apple Calendar</button></div>
         <p id="setupCalendar" class="setup-status"></p>
         <label><input id="setupAutoCalendar" type="checkbox"> Sync Apple Calendar automatically</label>
@@ -62,7 +67,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 
   <section id="payView" hidden>
     <section class="card">
-      <div class="section-head"><div><h2>Weekly pay inputs</h2><p>Excel uses these hours and your workbook’s rates to calculate estimates.</p></div><button id="excelButton" class="primary">Update Excel</button></div>
+      <div class="section-head"><div><h2>Weekly pay inputs</h2><p>Excel uses these hours and your workbook’s rates to calculate estimates.</p></div><div class="actions"><button id="openPayWorkbook">Open tracker</button><button id="excelButton" class="primary">Update Excel</button></div></div>
       <div class="table"><table id="payTable" hidden><thead><tr><th>Week starting</th><th>Ordinary</th><th>Saturday</th><th>Sunday</th><th>Holiday</th><th>10 pm–12 am</th><th>12–6 am</th><th>Paid breaks</th><th>Unpaid breaks</th><th>Paid total</th></tr></thead><tbody></tbody></table></div>
       <p id="payEmpty"></p><p id="excelStatus"></p><p class="muted">Paid breaks count toward paid hours. Holidays and weekends take precedence over late-night categories. Enter overtime adjustments in Excel.</p>
       <p id="holidayCoverage" class="muted"></p>
@@ -141,7 +146,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <p id="updateError" class="error" role="status"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button></div>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button><button id="switchTracker" type="button">Set up Excel</button></div>
   </form>
 </dialog>
 

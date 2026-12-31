@@ -25,6 +25,7 @@ from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
 from updates import RELEASES, VERSION, check_release
+from workbook_setup import create_tracker, tracker_path
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -40,7 +41,7 @@ DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
-               roster_page='', stores={})
+               roster_page='', stores={}, tracker_file='')
 state_path = DATA / 'settings.dpapi'
 roster_path = DATA / 'roster.dpapi'
 history_path = DATA / 'history.dpapi'
@@ -295,7 +296,24 @@ def pay_weeks():
     return pay_breakdown(effective, settings, breaks, zone(), weeks)
 
 def workbook_path():
-    return BOOK
+    return tracker_path(BOOK, settings['tracker_file'])
+
+
+def setup_workbook(choice):
+    if choice == 'simple':
+        if not settings['tracker_file'] or not workbook_path().is_file():
+            path = create_tracker(BOOK.parent, ROOT / 'templates' / 'weekly-pay.xlsx')
+        else:
+            path = workbook_path()
+        updated = {**settings, 'tracker_file': path.name}
+    elif choice == 'existing':
+        if not BOOK.is_file():
+            raise ValueError('The existing Downloads pay tracker was not found. You can create a simple tracker instead.')
+        updated = {**settings, 'tracker_file': ''}
+    else:
+        raise ValueError('Choose the existing tracker or create a simple workbook.')
+    write_private(state_path, updated)
+    settings.update(updated)
 
 
 def write_excel():
@@ -304,7 +322,7 @@ def write_excel():
     weeks = pay_weeks()
     if not weeks:
         raise ValueError('Load your roster first.')
-    return write_weekly_pay(BOOK, {week: entry['inputs'] for week, entry in weeks.items()})
+    return write_weekly_pay(workbook_path(), {week: entry['inputs'] for week, entry in weeks.items()})
 
 
 def same_event(first, second, *, include_notes=True):
@@ -606,7 +624,8 @@ def status():
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
-                workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
+                workbook=workbook_path().name, workbook_ready=workbook_path().is_file(),
+                holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
@@ -674,6 +693,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(dict(successes=history['successes'], results=history['results'],
                            interval=settings['interval'], feed=bool(settings['feed']),
                            roster_page=settings['roster_page'], portal=settings['url'], alerts=settings['alerts'],
+                           workbook_path=str(workbook_path()),
                            myjob_sign_in=history.get('myjob_sign_in', False),
                            changes=[{'id': alert['id'], 'kind': alert['kind']}
                                     for alert in roster_state['alerts'] if not alert['read']]))
@@ -729,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores')}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores', 'tracker_file')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])
@@ -797,6 +817,8 @@ class Handler(BaseHTTPRequestHandler):
                                                        for alert in roster_state['alerts']]})
             elif self.path == '/roster-error':
                 record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
+            elif self.path == '/setup-workbook':
+                setup_workbook(payload.get('choice'))
             elif self.path == '/check-updates':
                 start_update_check()
             elif self.path == '/update-token':

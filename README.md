@@ -68,3 +68,6 @@ When a scheduled MyJob fetch reaches a sign-in page, Shift Sync pauses that sour
 
 
 **Settings → App updates** shows the installed version, current release notes and an installer link when a newer release exists. For unattended daily checks of the private repository, save a fine-grained GitHub token scoped to ShiftSync with Contents read permission. Updates are downloaded and installed only when you choose them. The token is encrypted on this PC and can be removed in Settings.
+
+
+During setup, choose **Create simple workbook** to save a new tracker in Downloads. It has **Weekly pay** and **Rates** tabs. Enter your hourly rates in the Rates tab, then use Pay to preview and write the weekly hours. You can select the original workbook again in **Settings → Set up Excel**. Existing files are preserved. The simple template has weekly rows through 2030.
