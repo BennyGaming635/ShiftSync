@@ -137,6 +137,7 @@ function renderAmounts() {
   const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
   const selector = el('amountWeek');
   const selected = weeks.includes(selector.value) ? selector.value : weeks[0];
+  renderCloseWeek(selected);
   selector.replaceChildren(...weeks.map(week => new Option(week, week, false, week === selected)));
   const amount = current.pay_amounts?.[selected];
   el('amountTable').hidden = !amount || Boolean(amount.missing);
@@ -168,6 +169,53 @@ function renderPayslip(week) {
       result.residual ? 'Unexplained net difference ' + currency(result.residual) : 'The entered components explain the net difference.');
 }
 el('amountWeek').onchange = renderAmounts;
+let reviewPunch, closeWeekChoice;
+function openPunchReview(punch) {
+  reviewPunch = punch;
+  const options = current.shifts.filter(shift => !shift.retired && !shift.worked &&
+    shift.begin.slice(0,10) === punch.begin.slice(0,10));
+  el('resolvePunchTarget').replaceChildren(new Option('Record as unrostered work',''),
+    ...options.map(shift => new Option(shift.location + ' · ' + shiftTime(shift.begin), shift.uid)));
+  put('resolvePunchInfo', punch.location + ' · ' + shiftTime(punch.begin) + ' to ' + shiftTime(punch.end));
+  put('resolvePunchError','');
+  el('resolvePunchDialog').showModal();
+}
+el('savePunchDecision').onclick = async () => {
+  if (await post('resolve-punch',{punch:reviewPunch.uid,target:el('resolvePunchTarget').value},
+      'Worked hours saved.','resolvePunchError')) el('resolvePunchDialog').close();
+};
+function renderReviewInbox() {
+  const entries = [];
+  for (const [week,count] of Object.entries(current.incomplete_punches || {}))
+    entries.push(item('Incomplete punches', count + ' entries for the week of ' + week + '. Check MyJob for missing clock times.'));
+  for (const shift of current.shifts.filter(shift => !shift.retired && !shift.worked &&
+        Date.parse(shift.end)<Date.now() && shift.begin.slice(0,10)>=dateKey(Date.now()-14*DAY_MS)).slice(-12)) {
+    const row = item('Missing worked times',shift.location+' · '+shiftTime(shift.begin));
+    row.append(button('Enter times',()=>editWorked(shift)));
+    entries.push(row);
+  }
+  for (const failure of latestSyncFailures()) entries.push(item(destinations[failure.destination] || failure.destination,failure.message,failure.time));
+  for (const alert of current.alerts.filter(alert=>!alert.read).slice(0,8)) entries.push(item(alert.kind,alert.detail,alert.time));
+  el('reviewItems').replaceChildren(...entries);
+}
+function renderCloseWeek(week) {
+  const snapshot = current.closed_pay_weeks?.[week];
+  const eligible = week && dateValue(todayAtWork()) >= dateValue(week) + 7 * DAY_MS;
+  el('openCloseWeek').hidden = Boolean(snapshot) || !eligible;
+  el('openPayslip').disabled = Boolean(snapshot);
+  put('closeWeekStatus',snapshot ? 'Snapshot saved ' + at(snapshot) : eligible ? 'This week can be closed.' : '');
+}
+el('openCloseWeek').onclick = () => {
+  closeWeekChoice = el('amountWeek').value;
+  put('closeWeekInfo','Week starting ' + closeWeekChoice);
+  put('closeWeekError','');
+  el('closeWeekDialog').showModal();
+};
+el('confirmCloseWeek').onclick = async () => {
+  if (await post('close-pay-week',{week:closeWeekChoice},'Pay week closed.','closeWeekError'))
+    el('closeWeekDialog').close();
+};
+
 
 function holidayTime(minutes) {
   return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
@@ -271,7 +319,9 @@ function render(data) {
   put('punchReview', data.punch_review.length ? 'Review these unmatched punches against your roster before exporting pay.' :
       (data.punches ? data.punches + ' complete punches saved. Manual edits take priority.' : ''));
   el('punchTable').hidden = !data.punch_review.length;
-  makeRows('punchTable', data.punch_review.map(p => [p.location, shiftTime(p.begin), shiftTime(p.end)]));
+  makeRows('punchTable', data.punch_review.map(p => [p.location, shiftTime(p.begin), shiftTime(p.end),
+    button('Review', () => openPunchReview(p))]));
+  renderReviewInbox();
   el('myjobSignIn').hidden = !data.myjob_sign_in;
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
   put('excelStatus', data.workbook + ' in Downloads' + (data.results.excel ? ' · ' + data.results.excel : ''));
@@ -747,22 +797,28 @@ el('removeStore').onclick = async () => {
 
 function editWorked(shift) {
   workedShift = shift;
-  const actual = shift.worked || shift;
+  const actual = shift?.worked || shift;
   const form = el('workedForm');
-  form.elements.begin.value = actual.begin.slice(0,16);
-  form.elements.end.value = actual.end.slice(0,16);
-  put('workedScheduled', 'Scheduled ' + shiftTime(shift.begin) + ' to ' + shiftTime(shift.end));
+  form.elements.begin.value = actual?.begin.slice(0,16) || '';
+  form.elements.end.value = actual?.end.slice(0,16) || '';
+  el('workedLocation').hidden = Boolean(shift);
+  el('workedStore').required = !shift;
+  el('workedStore').value = '';
+  put('workedScheduled', shift ? 'Scheduled ' + shiftTime(shift.begin) + ' to ' + shiftTime(shift.end) : 'Record work that was not on your roster.');
   put('workedError', '');
   el('workedBreakRows').replaceChildren();
-  for (const entry of actual.breaks || []) breakRow(entry, 'workedBreakRows', 1440);
-  el('resetWorked').hidden = !shift.worked || !!shift.punch;
+  for (const entry of actual?.breaks || []) breakRow(entry, 'workedBreakRows', 1440);
+  el('resetWorked').hidden = !shift?.worked || !!shift.punch;
   el('workedDialog').showModal();
 }
+el('addUnrostered').onclick = () => editWorked(null);
 el('addWorkedBreak').onclick = () => {
   if (el('workedBreakRows').children.length < 12) breakRow({after:'', minutes:'', paid:false}, 'workedBreakRows', 1440);
 };
 async function saveWorked(actual) {
-  if (await post('worked', {uid:workedShift.uid, actual}, 'Worked hours saved. Review them in Pay.', 'workedError')) el('workedDialog').close();
+  const path = workedShift ? 'worked' : 'unrostered';
+  const data = workedShift ? {uid:workedShift.uid,actual} : {...actual,location:el('workedStore').value};
+  if (await post(path, data, 'Worked hours saved. Review them in Pay.', 'workedError')) el('workedDialog').close();
 }
 el('resetWorked').onclick = () => saveWorked(null);
 el('workedForm').onsubmit = event => {
