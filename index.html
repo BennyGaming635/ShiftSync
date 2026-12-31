@@ -17,7 +17,20 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 .shift-details{margin-top:4px;white-space:pre-wrap;color:var(--muted);font-size:.85rem;max-width:34ch}.shift-details summary{cursor:pointer}.shift-meta{display:block;margin-top:4px;font-size:.8rem;color:var(--accent)}
 .year-filter{margin:0;display:flex;align-items:center;gap:8px}.year-filter select{width:auto;margin:0}.holiday-area-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.holiday-area-list button{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .update-sheet{padding:0;max-width:570px}.update-banner{padding:25px 26px;background:linear-gradient(125deg,#1d3766,#4a54a0);color:#fff}.update-banner p{color:#e5edff}.update-banner h2{font-size:1.65rem;letter-spacing:-.03em}.update-body{padding:22px 26px}.update-notes{max-height:250px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 16px;background:#f2f5fc;border-radius:12px;padding:14px}.update-notes h4{margin:0 0 6px}.update-note-item{padding-left:16px;position:relative}.update-note-item:before{content:"•";position:absolute;left:2px;color:var(--accent)}.update-progress{width:100%;accent-color:var(--accent);height:12px}.update-state{margin:8px 0}.update-sheet .dialog-foot{margin-top:14px}
+h1,h2,h3{text-wrap:balance}
+#dashboard{display:grid;grid-template-columns:174px minmax(0,1fr);min-height:calc(100dvh - 65px);border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--bg)}
+.desktop-rail{background:var(--paper);border-right:1px solid var(--line);padding:22px 10px;display:flex;flex-direction:column;gap:18px}
+.desktop-rail h1{font-size:1.05rem;padding-inline:10px}.desktop-rail .tabs{width:auto;display:grid;background:none;margin:0;padding:0}.desktop-rail .tabs button{text-align:left;width:100%;font-weight:500}.desktop-rail .tabs button[aria-current]{background:var(--blue);color:var(--accent);font-weight:700;box-shadow:none}.desktop-rail #settingsButton{margin-top:auto;text-align:left}
+.desktop-main{padding:24px;min-width:0}.desktop-main>.message:empty{display:none}
+.today-hero{background:#1f3964;color:#fff;border:0;padding:26px;display:grid;gap:10px}.today-hero h2{font-size:clamp(1.55rem,4vw,2.35rem);line-height:1.15}.today-hero p{color:#dbe8fa}.today-hero .actions{margin-top:6px}.today-hero .primary{background:#fff;color:#1f3964;border-color:#fff}.today-hero .button{background:transparent;color:#fff;border-color:#879dbe}.today-value{margin:7px 0;font-size:1.2rem;font-weight:700}
+.week-grid{display:grid;gap:5px;min-width:460px}.week-day{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}.week-lane{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:7px;min-height:29px}.week-axis,.week-track{position:relative;min-height:27px;background:var(--bg);border-radius:5px}.week-axis{background:none;font-size:.73rem;display:flex;justify-content:space-between;padding-inline:3px}.week-track button{position:absolute;height:23px;top:2px;padding:0 4px;overflow:hidden;white-space:nowrap;font-size:.72rem;color:#112d53;background:#a9c4ee;border:0;text-align:left}.week-track button.actual{background:#98d5bd;color:#123427}.week-track button.late{box-shadow:inset -3px 0 #b95622}.week-track button.needs-punch{outline:1px dashed #976300;outline-offset:-2px}.unpaid-span{position:absolute;inset-block:0;background:#121b3a45;pointer-events:none}.week-key{margin-top:8px;font-size:.8rem}.shift-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.shift-panel-grid .card{margin:0;padding:12px}.shift-panel-notes{white-space:pre-wrap;margin-top:12px}
+@media(max-width:700px){#dashboard{grid-template-columns:1fr}.desktop-rail{border-right:0;border-bottom:1px solid var(--line);flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px;padding:10px}.desktop-rail .tabs{display:flex;flex-wrap:wrap}.desktop-rail #settingsButton{margin-top:0}.desktop-main{padding:14px}}
+@media(prefers-color-scheme:dark){
+  :root{color-scheme:dark;--ink:#eaf1fc;--muted:#b1bfd2;--line:#34455c;--accent:#a9ceff;--blue:#243e5e;--paper:#172435;--bg:#111c2a}
+  input:not([type=checkbox]),textarea,select,dialog,.setup{background:var(--paper);border-color:var(--line)}button.primary{background:#a9ceff;color:#14283c;border-color:#a9ceff}.setup-foot,.setup-review,.update-notes{background:var(--bg)}.error{color:#ff9c9c}.badge{color:#d5e7ff}.setup-rail,.update-banner{background:#1f3964}.setup{box-shadow:0 20px 55px #0005}main:has(.setup:not([hidden])){background:#101c2b}
+}
 </style>
+<script src="/today.js" defer></script>
 <script src="/ui.js" defer></script>
 </head>
 <body>
@@ -65,10 +78,28 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 </section>
 
 <div id="dashboard" hidden>
-  <header class="top"><div><h1>Shift Sync</h1><p id="nextShift"></p></div><button id="settingsButton">Settings</button></header>
-  <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page">Roster</button><button data-view="punch">Punches</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
+  <aside class="desktop-rail"><h1>Shift Sync</h1>
+    <nav class="tabs" aria-label="Views"><button data-view="today" aria-current="page">Today</button><button data-view="roster">Roster</button><button data-view="punch">Punches</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
+    <button id="settingsButton">Settings</button>
+  </aside>
+  <div class="desktop-main">
   <p id="message" class="message" role="status"></p>
-  <section id="rosterView">
+  <section id="todayView" aria-label="Today">
+    <section class="card today-hero">
+      <p id="todayDate"></p><h2 id="nextShift">No upcoming shifts</h2><p id="todayStore"></p><p id="todayCombo" hidden></p>
+      <div class="actions"><button id="todayDetails" class="primary" hidden>Shift details</button><a id="todayDirections" class="button" target="_blank" rel="noopener" hidden>Directions</a><button id="todayConnect" type="button">Open MyJob</button></div>
+    </section>
+    <div class="cards">
+      <section class="card"><h2>This week’s pay</h2><p class="today-value" id="todayPay"></p><button id="todayPayLink">View pay</button></section>
+      <section class="card"><h2>Sync status</h2><p id="todayStatus" class="today-value"></p><button id="todayActivity">View activity</button></section>
+    </div>
+  </section>
+  <section id="rosterView" hidden>
+    <section class="card">
+      <div class="section-head"><div><h2>Week view</h2><p id="weekLabel"></p></div><div class="actions"><button id="weekBack" aria-label="Previous week">←</button><button id="weekNow">This week</button><button id="weekForward" aria-label="Next week">→</button></div></div>
+      <div class="table"><div id="weekGrid" class="week-grid"></div></div><p class="week-key">Shaded sections are unpaid breaks. Dotted shifts have no recorded clock times.</p>
+    </section>
+
     <section class="card">
       <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="portal">Open MyJob</button><button id="pull" class="primary">Refresh roster</button></div></div>
       <div id="myjobSignIn" class="actions" hidden><p>MyJob needs a fresh sign-in.</p><button id="reopenMyJob">Sign in to MyJob</button></div>
@@ -120,6 +151,15 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
     </section>
   </section>
 </div>
+</div>
+<dialog id="shiftPanel" aria-labelledby="shiftPanelTitle">
+  <div class="section-head"><h2 id="shiftPanelTitle">Shift details</h2><button data-close="shiftPanel">Close</button></div>
+  <p id="shiftPanelStore"></p>
+  <div class="shift-panel-grid"><section class="card"><h3>Rostered</h3><p id="shiftPanelRoster"></p><p id="shiftPanelBreaks"></p></section><section class="card"><h3>Worked</h3><p id="shiftPanelWorked"></p><p id="shiftPanelWorkedBreaks"></p></section></div>
+  <p id="shiftPanelNotes" class="shift-panel-notes"></p><p id="shiftPanelPay" role="status"></p>
+  <div class="dialog-foot"><button id="shiftPanelEditBreak">Edit rostered breaks</button><button id="shiftPanelEditWorked" class="primary">Edit worked hours</button></div>
+</dialog>
+
 <dialog class="update-sheet" id="updateDialog" aria-labelledby="updateTitle">
   <header class="update-banner"><h2 id="updateTitle">Software update</h2><p id="updateVersion"></p></header>
   <div class="update-body">

@@ -39,7 +39,7 @@ try {
         '--noconfirm', '--onedir', '--noconsole', '--name', 'ShiftSyncEngine',
         '--distpath', "$build/python", '--workpath', "$build/pyinstaller", '--specpath', $build,
         '--icon', "$PSScriptRoot/ShiftSync.ico", '--add-data', "$PSScriptRoot/index.html;.",
-        '--add-data', "$PSScriptRoot/ui.js;.", '--add-data', "$PSScriptRoot/australian_holidays.json;.",
+        '--add-data', "$PSScriptRoot/ui.js;.", '--add-data', "$PSScriptRoot/today.js;.", '--add-data', "$PSScriptRoot/australian_holidays.json;.",
         '--add-data', "$PSScriptRoot/templates/weekly-pay.xlsx;templates",
         '--add-data', "$PSScriptRoot/templates/weekly-pay-nz.xlsx;templates",
         '--add-data', "$PSScriptRoot/new_zealand_holidays.json;.",

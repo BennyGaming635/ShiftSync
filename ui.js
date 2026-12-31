@@ -27,7 +27,7 @@ el('downloadCalendar').onclick = async event => {
 };
 const form = el('settingsForm');
 const destinations = {roster:'MyJob roster', punches:'MyJob punches', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
-const views = ['roster','punch','pay','activity'];
+const views = ['today','roster','punch','pay','activity'];
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
 const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11, 16);
 const at = value => value ? dateFormat.format(new Date(value)) : 'No successful sync yet';
@@ -264,8 +264,8 @@ function render(data) {
       desktop?.postMessage({action:'notify', count:added.length});
     }
   }
-  const next = data.shifts.find(shift => Date.parse(shift.end) > Date.now());
-  put('nextShift', next ? 'Next shift ' + shiftTime(next.begin) : 'No upcoming shifts');
+  renderToday();
+  if (!el('rosterView').hidden) renderWeek();
   put('rosterStatus', data.results.roster || 'Connect MyJob to load your shifts.');
   put('punchStatus', data.results.punches || 'Import your clock-in and clock-out times from MyJob.');
   put('punchReview', data.punch_review.length ? 'Review these unmatched punches against your roster before exporting pay.' :
@@ -295,14 +295,9 @@ function render(data) {
   el('empty').hidden = data.shifts.length > 0;
   el('shiftTable').hidden = !data.shifts.length;
   makeRows('shiftTable', data.shifts.map(shift => {
-    const edit = button('Edit', () => editBreak(shift));
-    edit.setAttribute('aria-label', 'Edit breaks for ' + shiftTime(shift.begin));
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    if (!shift.retired) actions.append(edit);
-    if (shift.location) actions.append(button('Store', () => openStore(shift.location)));
-    if (shift.worked || Date.parse(shift.begin) <= Date.now()) actions.append(button('Worked hours', () => editWorked(shift)));
-    return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), actions];
+    const details = button('Details', () => openShiftPanel(shift));
+    details.setAttribute('aria-label', 'Shift details for ' + shiftTime(shift.begin));
+    return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), details];
   }));
   const weeks = Object.entries(data.weeks).reverse();
   el('payTable').hidden = !weeks.length;
@@ -447,6 +442,7 @@ function showView(view) {
     if (name === view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
+  if (view === 'roster' && current) renderWeek();
 }
 for (const control of document.querySelectorAll('[data-view]')) {
   control.onclick = () => showView(control.dataset.view);
@@ -549,6 +545,12 @@ function openPortal() {
   if (current) desktop.postMessage({action:'show', url:current.settings.url});
 }
 el('portal').onclick = openPortal;
+el('todayConnect').onclick = openPortal;
+el('todayPayLink').onclick = () => showView('pay');
+el('todayActivity').onclick = () => showView('activity');
+el('weekBack').onclick = () => changeWeek(-1);
+el('weekNow').onclick = () => changeWeek(0);
+el('weekForward').onclick = () => changeWeek(1);
 el('reopenMyJob').onclick = openPortal;
 el('setupPortal').onclick = openPortal;
 el('openPunches').onclick = () => {
