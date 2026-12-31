@@ -1,0 +1,53 @@
+param(
+    [Parameter(Mandatory)][string]$InnoCompiler,
+    [Parameter(Mandatory)][string]$WebViewBootstrapper,
+    [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build'),
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..')
+)
+
+$ErrorActionPreference = 'Stop'
+$compiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
+$bootstrapper = (Resolve-Path -LiteralPath $WebViewBootstrapper).Path
+$build = (New-Item -ItemType Directory -Force -Path $BuildDirectory).FullName
+$output = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
+$payload = (New-Item -ItemType Directory -Path (Join-Path $build ("payload-" + [guid]::NewGuid()))).FullName
+$python = Join-Path $build 'venv/Scripts/python.exe'
+
+function Assert-BuildStep($Label) {
+    if ($LASTEXITCODE -ne 0) { throw "$Label failed (exit $LASTEXITCODE)." }
+}
+
+if (-not (Test-Path -LiteralPath $python)) {
+    python -m venv (Join-Path $build 'venv')
+    Assert-BuildStep 'Python environment setup'
+}
+& $python -m pip install -r (Join-Path $PSScriptRoot 'requirements.txt') 'pyinstaller==6.22.3'
+Assert-BuildStep 'Python dependency installation'
+
+Push-Location $PSScriptRoot
+try {
+    & $python -m unittest discover -s tests
+    Assert-BuildStep 'Calendar tests'
+    $engineArguments = @(
+        '--noconfirm', '--onedir', '--noconsole', '--name', 'ShiftSyncEngine',
+        '--distpath', "$build/python", '--workpath', "$build/pyinstaller", '--specpath', $build,
+        '--icon', "$PSScriptRoot/ShiftSync.ico", '--add-data', "$PSScriptRoot/index.html;.",
+        '--add-data', "$PSScriptRoot/ui.js;.", '--add-data', "$PSScriptRoot/australian_holidays.json;.",
+        '--collect-data', 'tzdata', '--collect-submodules', 'caldav',
+        '--hidden-import', 'win32timezone', '--copy-metadata', 'caldav', "$PSScriptRoot/app.py"
+    )
+    & $python -m PyInstaller @engineArguments
+    Assert-BuildStep 'Engine build'
+    $engineFolder = New-Item -ItemType Directory -Force -Path "$payload/engine"
+    Copy-Item -Path "$build/python/ShiftSyncEngine/*" -Destination $engineFolder.FullName -Recurse -Force
+    $desktopArguments = @(
+        "$PSScriptRoot/Desktop/ShiftSyncDesktop.csproj", '-c', 'Release', '-r', 'win-x64',
+        '--self-contained', 'true', '-o', $payload, '-p:RestoreSources=https://api.nuget.org/v3/index.json'
+    )
+    dotnet publish @desktopArguments
+    Assert-BuildStep 'Desktop build'
+    & $compiler "/DPayloadPath=$payload" "/DBootstrapPath=$bootstrapper" "/O$output" /Qp "$PSScriptRoot/Installer.iss"
+    Assert-BuildStep 'Installer compilation'
+} finally {
+    Pop-Location
+}

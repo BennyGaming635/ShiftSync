@@ -22,6 +22,8 @@ Combo shift reminders show the start of the first segment and when to return aft
 
 [Apple’s app-specific password instructions](https://support.apple.com/en-us/102654)
 
+Shift Sync verifies the sign-in and checks for the exact calendar name before saving credentials. If iCloud signs in but the calendar is missing, create it in iCloud or update the name in Settings. A failed connection leaves any previous saved credentials in place.
+
 ## Weekly pay
 
 The default work region is South Australia and the time zone is Australia/Adelaide. Shifts under 4 hours have no breaks. Shifts of 4 to under 5 hours get one paid 10-minute rest. Shifts of 5 to under 9 hours also get one unpaid meal. Shifts of 9 hours or more use either two paid rests and one unpaid meal or one paid rest and two unpaid meals. Meals default to 30 minutes and can be set to 30–60 minutes. Each rostered segment uses the table separately. Breaks without known timing are spaced within the shift, and **Edit** lets you enter the exact breaks. The **Pay** view shows ordinary hours, penalty categories, paid and unpaid breaks, and paid hours before Excel writes the estimate. Weekend and public holiday categories take precedence over late-night categories. Enter overtime in Excel. Tax, deductions and allowances use the workbook’s formulas and inputs.
@@ -43,3 +45,6 @@ Close the Downloads workbook before writing. The app sends hours and shift count
 Use the preview before enabling automatic writes for Excel or Apple Calendar.
 
 
+## Build from source
+
+For the Windows installer, use Python, the .NET SDK, Inno Setup and the Microsoft Evergreen WebView2 bootstrapper. Run `Build-Installer.ps1 -InnoCompiler <ISCC.exe> -WebViewBootstrapper <WebView2 installer>`. It runs the Calendar tests and bundles the CalDAV client, Windows desktop app and installer. Local rosters, settings and credentials stay outside Git and the installer.

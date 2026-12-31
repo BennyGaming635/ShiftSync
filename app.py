@@ -291,20 +291,18 @@ def same_event(first, second, *, include_notes=True):
 
 
 def push_calendar(credentials=None, *, check_only=False):
-    from caldav import DAVClient
+    try:
+        from icloud import icloud_calendar
+    except ImportError:
+        raise ValueError('This installation is missing its iCloud Calendar component. Update Shift Sync using the latest installer.') from None
     credentials = credentials or apple
     if not credentials:
         raise ValueError('Connect Apple Calendar with an app-specific password first.')
     if not shifts and not roster_state['cancelled'] and not check_only:
         raise ValueError('Load your roster first.')
-    with DAVClient(url='https://caldav.icloud.com/', username=credentials[0], password=credentials[1],
-                   timeout=15, enable_rfc6764=False) as client:
-        calendars = [cal for cal in client.principal().calendars() if cal.name == settings['name']]
-        if len(calendars) != 1:
-            raise ValueError('Create one iCloud calendar with the exact name shown in settings.')
+    with icloud_calendar(credentials, settings['name']) as cal:
         if check_only:
             return 'Apple Calendar connected. The sign-in is saved on this PC.'
-        cal = calendars[0]
         existing = {str(event.icalendar_component.get('UID')): event for event in cal.events()}
         added = updated = removed = skipped = 0
         combos = combo_notes(shifts, zone())
@@ -686,7 +684,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Enter your Apple Account email and an app-specific password.')
                 credentials = (email, password)
                 push_calendar(credentials, check_only=True)
-                write_private(apple_path, credentials)
+                try:
+                    write_private(apple_path, credentials)
+                except Exception:
+                    raise ValueError('iCloud signed in, but Windows could not save the connection. Check that Shift Sync can write to its local data folder, then try again.') from None
                 apple = credentials
             elif self.path == '/forget-apple':
                 apple_path.unlink(missing_ok=True)
