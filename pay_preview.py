@@ -44,3 +44,21 @@ def numeric_rows(book, name):
                 values[cell.get('r', '').rstrip('0123456789')] = number
         if values:
             yield values
+
+
+@lru_cache(maxsize=4)
+def _read_book(path, revision):
+    with ZipFile(path) as book:
+        sheets, epoch = sheet_paths(book)
+        def rows(name):
+            for row in numeric_rows(book, sheets[name]):
+                yield row
+        def dated(rows, column):
+            return {(epoch + timedelta(days=int(row[column]))).date().isoformat(): row
+                    for row in rows if 2 <= row.get(column, 0) <= 100000}
+        return dated(rows('Rates'), 'B'), dated(rows('Weekly pay'), 'C')
+
+
+def read_book(path):
+    stat = path.stat()
+    return _read_book(path, (stat.st_mtime_ns, stat.st_size))
