@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Sync</title>
+<style>
+:root{color-scheme:light;--ink:#172234;--muted:#526176;--line:#dbe3ed;--accent:#2159a0;--blue:#e8f0fc;--paper:#fff;--bg:#edf2f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}h1,h2,h3,p{margin:0;text-wrap:pretty}h1{font-size:2rem;line-height:1.15}h2{font-size:1.25rem}h3{font-size:1rem}p,small,.muted{color:var(--muted)}p+ p{margin-top:8px}[hidden]{display:none!important}
+main{max-width:1080px;margin:auto;padding:28px 20px 52px}.top,.section-head,.actions,.dialog-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top,.section-head,.dialog-foot{justify-content:space-between}.top{margin-bottom:16px}.top p{margin-top:4px}.tabs{display:flex;gap:4px;padding:4px;background:#e1e9f4;border-radius:10px;width:max-content;margin-bottom:16px}.tabs button{border:0;background:transparent}.tabs button[aria-current]{background:var(--paper);box-shadow:0 1px 2px #17223419}.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:.8rem;background:var(--blue);color:#244775}.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:12px}.card h2{margin-bottom:4px}.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}.track{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.table{overflow:auto;margin-top:10px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}th{font-size:.82rem;font-weight:600;color:var(--muted)}tbody tr:last-child td{border:0}.next{margin-top:8px;font-weight:600;color:var(--ink)}.message{min-height:24px;margin:3px 0 10px;overflow-wrap:anywhere}.error{color:#a62a2a}.list-item{padding:9px 0;border-bottom:1px solid var(--line)}.list-item:last-child{border:0}.list-item strong{margin-right:6px}.successes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+button,.button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;display:inline-block}button.primary{background:var(--accent);border-color:var(--accent);color:white}button:disabled{opacity:.55;cursor:default}a{color:var(--accent)}:focus-visible{outline:3px solid #557eb6;outline-offset:3px}label{display:block;font-weight:600;margin:10px 0;font-size:.9rem}input:not([type=checkbox]),textarea,select{display:block;width:100%;border:1px solid #b7c6da;padding:7px 9px;border-radius:7px;margin-top:4px;color:var(--ink);background:#fff;font:inherit}textarea{min-height:90px}input[type=checkbox]{accent-color:var(--accent)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+dialog{width:min(620px,calc(100% - 30px));max-height:calc(100% - 30px);overflow:auto;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 12px 36px #17223425}dialog::backdrop{background:#192f4f66}.dialog-foot{margin-top:16px}.break-row{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end}.break-row button{margin-bottom:10px}.options{margin:10px 0}.options summary{cursor:pointer;font-weight:600}
+.setup{max-width:580px;margin:5vh auto;background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:0 12px 38px #293b5314;overflow:hidden}.setup-body{min-height:350px;padding:34px 40px 22px}.setup header{text-align:center}.setup h1{margin:12px 0 6px}.setup .content{margin:25px 0 12px}.setup-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 28px;background:#f7f9fc;border-top:1px solid var(--line)}.step-icon{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;margin:auto;background:var(--blue);color:var(--accent);font-size:25px;font-weight:700}.steps{display:flex;gap:5px}.steps i{width:7px;height:7px;border-radius:50%;background:#c9d4e2}.steps i.active{background:var(--accent)}.setup-status{text-align:center;min-height:22px}.setup .actions{justify-content:center}.back{min-width:76px}
+@media(max-width:650px){.cards,.successes{grid-template-columns:1fr}.setup-body{padding:24px}.break-row{grid-template-columns:1fr 1fr}.top{align-items:flex-start}}
+main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center;padding:20px}.setup{width:100%;margin:0}.setup h1:focus{outline:none}
+.shift-details{margin-top:4px;white-space:pre-wrap;color:var(--muted);font-size:.85rem;max-width:34ch}.shift-details summary{cursor:pointer}.shift-meta{display:block;margin-top:4px;font-size:.8rem;color:var(--accent)}
+.year-filter{margin:0;display:flex;align-items:center;gap:8px}.year-filter select{width:auto;margin:0}.holiday-area-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.holiday-area-list button{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+</style>
+<script src="/ui.js" defer></script>
+</head>
+<body>
+<main>
+<section id="setup" class="setup" hidden>
+  <div class="setup-body">
+    <header><span id="setupIcon" class="step-icon" aria-hidden="true"></span><h1 id="setupTitle" tabindex="-1"></h1><p id="setupSummary"></p></header>
+    <div id="setupContent" class="content">
+      <div data-step="0"><p>Set up your roster source, break rules and the destinations you want to keep in sync. You can change these later in Settings.</p></div>
+      <div data-step="1" hidden>
+        <div class="actions"><button id="setupPortal" type="button">Open MyJob</button></div>
+        <p class="setup-status" id="setupRoster">Sign in, go to My Roster, and choose Use this roster.</p>
+      </div>
+      <div data-step="2" hidden>
+        <div class="fields"><label>Default meal break (minutes) <input id="setupMeal" type="number" min="30" max="60" required></label>
+        <label>Shifts of 9 hours or more <select id="setupLong"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label></div>
+        <p>Shift Sync applies your break table to each shift. Edit the break times on a shift when the roster specifies something different.</p>
+      </div>
+      <div data-step="3" hidden>
+        <div class="actions"><button id="setupApple" type="button">Connect Apple Calendar</button></div>
+        <p id="setupCalendar" class="setup-status"></p>
+        <label><input id="setupAutoCalendar" type="checkbox"> Sync Apple Calendar automatically</label>
+        <label><input id="setupAutoExcel" type="checkbox"> Update the Excel tracker automatically</label>
+      </div>
+    </div>
+    <p id="setupMessage" class="message" role="status"></p>
+  </div>
+  <footer class="setup-foot"><button id="setupBack" class="back">Back</button><div id="steps" class="steps" aria-label="Setup progress"></div><button id="setupNext" class="primary">Continue</button></footer>
+</section>
+
+<div id="dashboard" hidden>
+  <header class="top"><div><h1>Shift Sync</h1><p id="nextShift"></p></div><button id="settingsButton">Settings</button></header>
+  <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page">Roster</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
+  <p id="message" class="message" role="status"></p>
+  <section id="rosterView">
+    <section class="card">
+      <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="portal">Open MyJob</button><button id="pull" class="primary">Refresh roster</button></div></div>
+      <p id="empty" class="next">Connect MyJob or import a roster to see your shifts.</p>
+      <div class="table"><table id="shiftTable" hidden><thead><tr><th>Shift</th><th>Starts</th><th>Ends</th><th>Breaks</th><th></th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="card track"><h2>Apple Calendar</h2><p id="calendarStatus"></p><div class="actions"><button id="calendarButton">Sync Calendar</button><button id="calendarConnect">Connect iCloud</button><a class="button" href="/shifts.ics" download>Download .ics</a></div></section>
+  </section>
+
+  <section id="payView" hidden>
+    <section class="card">
+      <div class="section-head"><div><h2>Weekly pay inputs</h2><p>Excel uses these hours and your workbook’s rates to calculate estimates.</p></div><button id="excelButton" class="primary">Update Excel</button></div>
+      <div class="table"><table id="payTable" hidden><thead><tr><th>Week starting</th><th>Ordinary</th><th>Saturday</th><th>Sunday</th><th>Holiday</th><th>10 pm–12 am</th><th>12–6 am</th><th>Paid breaks</th><th>Unpaid breaks</th><th>Paid total</th></tr></thead><tbody></tbody></table></div>
+      <p id="payEmpty"></p><p id="excelStatus"></p><p class="muted">Paid breaks count toward paid hours. Holidays and weekends take precedence over late-night categories. Enter overtime adjustments in Excel.</p>
+      <p id="holidayCoverage" class="muted"></p>
+    </section>
+    <section class="card"><details class="options"><summary>Public holidays <span id="holidayPlace" class="badge"></span></summary>
+      <div class="section-head"><p id="holidayRange"></p><div class="actions"><label class="year-filter">Year <select id="holidayYear"></select></label><button id="refreshHolidays">Check for updates</button></div></div>
+      <p id="holidayUpdate"></p>
+      <div class="table"><table id="holidayTable"><thead><tr><th>Date</th><th>Holiday</th><th>Local hours</th><th>Area</th></tr></thead><tbody></tbody></table></div>
+      <p id="holidayNote"></p>
+    </details></section>
+  </section>
+
+  <section id="activityView" hidden>
+    <section class="card">
+      <div class="section-head"><h2>Roster changes</h2><button id="readAlerts">Mark all as read</button></div>
+      <div id="alertsList"></div><p id="noAlerts">No roster changes recorded yet.</p>
+    </section>
+    <section class="card">
+      <h2>Sync history</h2><div id="successes" class="successes"></div>
+      <div id="historyList"></div><p id="noHistory">No sync attempts recorded yet.</p>
+    </section>
+  </section>
+</div>
+</main>
+
+<dialog id="settingsDialog">
+  <div class="section-head"><h2>Settings</h2><button type="button" data-close="settingsDialog">Close</button></div>
+  <form id="settingsForm">
+    <div class="fields">
+      <label>Default meal break (minutes) <input name="meal_minutes" type="number" min="30" max="60" required></label>
+      <label>Shifts of 9 hours or more <select name="long_shift"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label>
+      <label>Roster time zone <input name="zone" required></label>
+      <label>iCloud calendar name <input name="name" required></label>
+      <label>Work state or territory <select name="jurisdiction" required></select></label>
+    </div>
+    <details class="options"><summary>Break table</summary>
+      <div class="table"><table><thead><tr><th>Shift length</th><th>Paid rest breaks</th><th>Unpaid meal breaks</th></tr></thead>
+      <tbody><tr><td>Under 4 hours</td><td>None</td><td>None</td></tr><tr><td>4 to under 5 hours</td><td>1 × 10 min</td><td>None</td></tr>
+      <tr><td>5 to under 9 hours</td><td>1 × 10 min</td><td>1 × 30–60 min</td></tr>
+      <tr><td>9 hours or more</td><td>2 × 10 min<br>or 1 × 10 min</td><td>1 × 30–60 min<br>or 2 × 30–60 min</td></tr></tbody></table></div>
+    </details>
+    <details class="options" id="holidayAreaOptions"><summary>Local holiday areas</summary>
+      <p>Choose any published holiday areas that cover your workplace.</p>
+      <label>Find an area <input id="holidayAreaInput" list="holidayAreaChoices" autocomplete="off"><datalist id="holidayAreaChoices"></datalist></label>
+      <button id="addHolidayArea" type="button">Add area</button>
+      <div id="holidayAreaList" class="holiday-area-list"></div>
+      <p id="holidayAreaError" class="error" role="status"></p>
+    </details>
+    <label>Extra public holidays <textarea name="holiday" placeholder="YYYY-MM-DD or YYYY-MM-DD 19:00-24:00"></textarea></label>
+    <label><input type="checkbox" name="alerts"> Show Windows alerts for roster changes</label>
+    <label><input type="checkbox" name="combo_reminders"> Remind me before the first segment of a combo shift</label>
+    <label>Combo reminder lead time (minutes) <input name="combo_lead" type="number" min="5" max="240" required></label>
+    <label><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>
+    <label id="startupOption" hidden><input type="checkbox" id="startWithWindows"> Start Shift Sync with Windows</label>
+    <label><input type="checkbox" name="calendar"> Sync Apple Calendar automatically</label>
+    <label><input type="checkbox" name="excel"> Update the Excel tracker automatically</label>
+    <details class="options"><summary>Roster connection</summary>
+      <label>MyJob URL <input name="url" type="url" required></label><label>Refresh interval in minutes <input name="interval" type="number" min="5" max="1440" required></label>
+      <label>Private roster feed <input name="feed" placeholder="HTTPS or webcal URL" autocomplete="off"></label>
+      <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
+    </details>
+    <p id="settingsError" role="status" class="error"></p>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="restartSetup" type="button">Run setup again</button></div>
+  </form>
+</dialog>
+
+<dialog id="appleDialog">
+  <div class="section-head"><h2>Connect iCloud</h2><button data-close="appleDialog">Close</button></div>
+  <p>Create the calendar named <strong id="calendarName"></strong> in iCloud first. Windows encrypts your saved sign-in. <a href="https://support.apple.com/en-us/102654" target="_blank" rel="noopener">Generate an app-specific password</a></p>
+  <form id="appleForm">
+    <label>Apple Account email <input name="email" type="email" required autocomplete="username"></label>
+    <label>App-specific password <input name="password" type="password" required autocomplete="off"></label>
+    <p id="appleError" class="error" role="status"></p>
+    <div class="actions"><button class="primary">Connect and save</button><button id="forgetApple" type="button" hidden>Forget sign-in</button></div>
+  </form>
+</dialog>
+<dialog id="forgetDialog">
+  <h2>Forget Apple sign-in?</h2><p>You’ll need your app-specific password to reconnect.</p>
+  <form method="dialog" class="actions"><button value="cancel" autofocus>Cancel</button><button value="forget">Forget sign-in</button></form>
+</dialog>
+<dialog id="importDialog">
+  <div class="section-head"><h2>Import roster</h2><button data-close="importDialog">Close</button></div>
+  <label>Roster file <input type="file" id="file" accept=".csv,.ics,text/calendar,text/csv"></label>
+  <label>Or paste CSV or My Roster text <textarea id="importText" placeholder="date,start,end,break_minutes"></textarea></label>
+  <p>For CSV, use YYYY-MM-DD dates and 24-hour times. Columns can include id, title, location, break_minutes and notes.</p>
+  <p id="importError" class="error" role="status"></p><button id="importButton" class="primary">Import roster</button>
+</dialog>
+<dialog id="breakDialog">
+  <div class="section-head"><h2>Shift breaks</h2><button data-close="breakDialog">Close</button></div>
+  <p id="breakShift"></p>
+  <form id="breakForm"><div id="breakRows"></div><p id="breakError" class="error" role="status"></p>
+    <div class="dialog-foot"><div class="actions"><button id="addBreak" type="button">Add break</button><button id="resetBreak" type="button">Use default</button></div><button class="primary">Save breaks</button></div>
+  </form>
+</dialog>
+</body>
+</html>

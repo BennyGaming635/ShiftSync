@@ -1,0 +1,271 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+internal sealed partial class ShiftSyncWindow : Form
+{
+    private string localUrl = "http://127.0.0.1:8765/";
+    private readonly WebView2 dashboard = new() { Dock = DockStyle.Fill };
+    private readonly WebView2 roster = new() { Dock = DockStyle.Fill };
+    private readonly Panel popup = new() { Visible = false, BackColor = Color.White };
+    private readonly NotifyIcon notifications = new() { Icon = SystemIcons.Information, Text = "Shift Sync" };
+    private bool reading;
+
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        using var instance = new Mutex(true, "LocalShiftSyncDesktop", out bool first);
+        using var foreground = new EventWaitHandle(false, EventResetMode.AutoReset, "LocalShiftSync.Show");
+        using var quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "LocalShiftSync.Quit");
+        if (args.Contains("--quit"))
+        {
+            if (!first) quitSignal.Set();
+            return;
+        }
+        if (!first)
+        {
+            if (!args.Contains("--background")) foreground.Set();
+            return;
+        }
+        Application.Run(new ShiftSyncWindow(args, foreground, quitSignal));
+    }
+
+    private ShiftSyncWindow(string[] args, EventWaitHandle foreground, EventWaitHandle quitSignal)
+    {
+        var smokeTest = args.Contains("--smoke-test");
+        installed = File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "ShiftSyncEngine.exe"));
+        startHidden = installed && args.Contains("--background");
+        if (startHidden)
+        {
+            ShowInTaskbar = false;
+            WindowState = FormWindowState.Minimized;
+        }
+        Text = "Shift Sync";
+        Size = new Size(1150, 820);
+        MinimumSize = new Size(640, 480);
+        StartPosition = FormStartPosition.CenterScreen;
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8, 4, 8, 4) };
+        var close = new Button { Text = "Close", AutoSize = true };
+        var sync = new Button { Text = "Use this roster", AutoSize = true };
+        var address = new Label { AutoSize = true, Padding = new Padding(12, 6, 0, 0) };
+        close.Click += (_, _) => HidePopup();
+        sync.Click += async (_, _) => await ReadRoster(false);
+        bar.Controls.AddRange(new Control[] { close, sync, address });
+        popup.Controls.Add(roster);
+        popup.Controls.Add(bar);
+        Controls.Add(dashboard);
+        Controls.Add(popup);
+        ConfigureTray(foreground, quitSignal);
+        Resize += (_, _) => PositionPopup();
+        FormClosed += (_, _) => notifications.Dispose();
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                if (installed)
+                    await StartEngine(args);
+                var data = installed ? Path.Combine(dataHome!, "webview")
+                    : Path.Combine(AppContext.BaseDirectory, "..", "webview");
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: data);
+                await dashboard.EnsureCoreWebView2Async(environment);
+                await roster.EnsureCoreWebView2Async(environment);
+                dashboard.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = !IsDashboard(e.Uri);
+                dashboard.CoreWebView2.WebMessageReceived += DashboardMessage;
+                if (installed)
+                    await dashboard.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.shiftSyncInstalled = true;");
+                dashboard.CoreWebView2.NewWindowRequested += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (IsHttps(e.Uri))
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri) { UseShellExecute = true });
+                };
+                roster.CoreWebView2.Settings.IsWebMessageEnabled = false;
+                roster.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = !IsHttps(e.Uri);
+                roster.CoreWebView2.SourceChanged += (_, _) => address.Text = roster.Source?.Host ?? "MyJob";
+                roster.CoreWebView2.NewWindowRequested += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (IsHttps(e.Uri))
+                        roster.CoreWebView2.Navigate(e.Uri);
+                };
+                if (smokeTest)
+                {
+                    roster.NavigationCompleted += (_, e) =>
+                    {
+                        Environment.ExitCode = e.IsSuccess && popup.Visible &&
+                            roster.Source?.Host is "login.microsoftonline.com" or "myrestaurant.mcdonalds.com.au" ? 0 : 1;
+                        exiting = true;
+                        Close();
+                    };
+                    dashboard.NavigationCompleted += async (_, e) =>
+                    {
+                        if (e.IsSuccess)
+                            await dashboard.ExecuteScriptAsync("window.chrome.webview.postMessage({action:'show',url:'https://myrestaurant.mcdonalds.com.au/'})");
+                        else
+                        {
+                            Environment.ExitCode = 1;
+                            exiting = true;
+                            Close();
+                        }
+                    };
+                }
+                dashboard.Source = new Uri(localUrl);
+                if (installed && !smokeTest)
+                {
+                    if (startHidden) Hide();
+                    trayTimer.Start();
+                }
+            }
+            catch (Exception error)
+            {
+                Environment.ExitCode = 1;
+                if (!smokeTest)
+                    MessageBox.Show(this, error.Message, "Shift Sync could not start");
+                exiting = true;
+                Close();
+            }
+        };
+    }
+
+    private static bool IsHttps(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == "https";
+
+    private static bool IsPortal(string? value) =>
+        IsHttps(value) && new Uri(value!).IdnHost == "myrestaurant.mcdonalds.com.au";
+
+    private bool IsDashboard(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) &&
+        url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port == new Uri(localUrl).Port;
+
+    private async void DashboardMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!IsDashboard(e.Source))
+            return;
+        using var message = JsonDocument.Parse(e.WebMessageAsJson);
+        var root = message.RootElement;
+        if (!root.TryGetProperty("action", out var action))
+            return;
+        switch (action.GetString())
+        {
+            case "show":
+                var url = root.GetProperty("url").GetString();
+                if (!IsPortal(url))
+                    return;
+                PositionPopup();
+                popup.Show();
+                popup.BringToFront();
+                if (!IsHttps(roster.Source?.AbsoluteUri))
+                    roster.Source = new Uri(url!);
+                roster.Focus();
+                break;
+            case "pull":
+                await ReadRoster(true);
+                break;
+            case "startup":
+                if (installed)
+                    SetStartup(root.GetProperty("enabled").GetBoolean());
+                break;
+            case "startup-status":
+                if (installed)
+                    Send(new { startup = StartsWithWindows() });
+                break;
+            case "accepted":
+                HidePopup();
+                break;
+            case "error":
+                if (popup.Visible)
+                    MessageBox.Show(this, root.GetProperty("text").GetString(), "MyJob roster");
+                break;
+            case "notify":
+                if (root.TryGetProperty("count", out var count) && count.TryGetInt32(out int changes) && changes > 0)
+                {
+                    notifications.Visible = true;
+                    notifications.ShowBalloonTip(5000, "Shift Sync", changes == 1
+                        ? "A roster change is ready to review."
+                        : $"{changes} roster changes are ready to review.", ToolTipIcon.Info);
+                }
+                break;
+        }
+    }
+
+    private void PositionPopup()
+    {
+        int margin = ClientSize.Width < 800 ? 12 : 44;
+        popup.SetBounds(margin, margin, ClientSize.Width - 2 * margin, ClientSize.Height - 2 * margin);
+    }
+
+    private void HidePopup()
+    {
+        popup.Hide();
+        dashboard.Focus();
+    }
+
+    private async Task ReadRoster(bool refresh, bool background = false)
+    {
+        if (reading)
+            return;
+        reading = true;
+        try
+        {
+            if (!IsPortal(roster.Source?.AbsoluteUri))
+            {
+                await RosterNeedsAttention("Open MyJob, sign in, and go to My Roster first.", background);
+                return;
+            }
+            if (refresh)
+                await RefreshRoster();
+            if (!IsPortal(roster.Source?.AbsoluteUri))
+            {
+                await RosterNeedsAttention("Your MyJob session needs attention. Open MyJob and sign in again.", background);
+                return;
+            }
+            const string read = "location.hostname === 'myrestaurant.mcdonalds.com.au' && " +
+                "/^\\s*My Roster\\s*$/im.test(document.body?.innerText || '') ? document.body.innerText : null";
+            var text = JsonSerializer.Deserialize<string>(await roster.ExecuteScriptAsync(read));
+            if (text is null)
+                await RosterNeedsAttention("Go to My Roster before syncing.", background);
+            else if (installed)
+            {
+                await EngineRequest("native/roster", new { roster = text, url = roster.Source!.AbsoluteUri });
+                lastSync.Tag = false;
+                if (!background) HidePopup();
+                Send(new { synced = true });
+            }
+            else
+                Send(new { roster = text, url = roster.Source!.AbsoluteUri });
+        }
+        catch (Exception error)
+        {
+            if (!background)
+                Send(new { error = error is InvalidOperationException ? error.Message : "MyJob could not refresh. Check the pop-up." });
+            if (background && installed) await RosterNeedsAttention("MyJob could not refresh.", true);
+        }
+        finally
+        {
+            reading = false;
+        }
+    }
+
+    private async Task RefreshRoster(string? page = null)
+    {
+        var completed = new TaskCompletionSource<bool>();
+        void Done(object? sender, CoreWebView2NavigationCompletedEventArgs e) =>
+            completed.TrySetResult(e.IsSuccess);
+        roster.NavigationCompleted += Done;
+        try
+        {
+            if (page is null) roster.Reload();
+            else roster.Source = new Uri(page);
+            if (!await completed.Task.WaitAsync(TimeSpan.FromSeconds(20)))
+                throw new InvalidOperationException();
+        }
+        finally
+        {
+            roster.NavigationCompleted -= Done;
+        }
+    }
+
+    private void Send(object value) =>
+        dashboard.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(value));
+}

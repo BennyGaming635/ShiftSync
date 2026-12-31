@@ -1,0 +1,13 @@
+/.local/
+/**/__pycache__/
+*.pyc
+*.dpapi
+*.bak
+*.exe
+*.log
+/Desktop/bin/
+/Desktop/obj/
+/.vs/
+/dist/
+/build/
+/.venv/

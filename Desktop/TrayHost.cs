@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Win32;
+
+internal sealed partial class ShiftSyncWindow
+{
+    private const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunName = "Shift Sync";
+    private readonly HttpClient engineHttp = new() { Timeout = TimeSpan.FromSeconds(105) };
+    private readonly System.Windows.Forms.Timer trayTimer = new() { Interval = 5000 };
+    private readonly ToolStripMenuItem lastSync = new("Last successful sync") { Enabled = false };
+    private readonly ToolStripMenuItem startup = new("Start with Windows");
+    private Process? engine;
+    private string? dataHome;
+    private bool installed, startHidden, exiting, ticking, refreshRequested;
+    private DateTime nextRosterCheck, nextStatusCheck;
+    private HashSet<string>? seenAlerts;
+
+    private void ConfigureTray(EventWaitHandle foreground, EventWaitHandle quitSignal)
+    {
+        if (!installed) return;
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        notifications.Icon = Icon;
+        notifications.Visible = true;
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Open Shift Sync", null, (_, _) => ShowDashboard());
+        menu.Items.Add("Refresh roster", null, (_, _) =>
+        {
+            refreshRequested = true;
+            nextStatusCheck = DateTime.MinValue;
+        });
+        menu.Items.Add(lastSync);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(startup);
+        startup.Click += (_, _) => SetStartup(!StartsWithWindows());
+        menu.Opening += (_, _) => startup.Checked = StartsWithWindows();
+        menu.Items.Add("Quit", null, async (_, _) => await Quit());
+        notifications.ContextMenuStrip = menu;
+        notifications.DoubleClick += (_, _) => ShowDashboard();
+        notifications.BalloonTipClicked += (_, _) => ShowDashboard();
+        trayTimer.Tick += async (_, _) =>
+        {
+            if (quitSignal.WaitOne(0)) { await Quit(); return; }
+            if (foreground.WaitOne(0)) ShowDashboard();
+            await TickTray();
+        };
+        FormClosing += (_, e) =>
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing && engine is { HasExited: false })
+            {
+                e.Cancel = true;
+                Hide();
+            }
+        };
+        FormClosed += (_, _) =>
+        {
+            trayTimer.Dispose();
+            menu.Dispose();
+            engineHttp.Dispose();
+            if (engine is { HasExited: false }) engine.Kill();
+            engine?.Dispose();
+        };
+    }
+
+    private void ShowDashboard()
+    {
+        ShowInTaskbar = true;
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private async Task Quit()
+    {
+        exiting = true;
+        trayTimer.Stop();
+        if (engine is { HasExited: false })
+        {
+            try
+            {
+                await EngineRequest("native/stop", new { }).WaitAsync(TimeSpan.FromSeconds(5));
+                await engine.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (Exception)
+            {
+                if (!engine.HasExited) engine.Kill();
+            }
+        }
+        Close();
+    }
+
+    private static bool StartsWithWindows()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunPath);
+        return key?.GetValue(RunName) is string;
+    }
+
+    private void SetStartup(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunPath);
+            if (enabled)
+                key.SetValue(RunName, $"\"{Application.ExecutablePath}\" --background");
+            else
+                key.DeleteValue(RunName, throwOnMissingValue: false);
+            startup.Checked = enabled;
+            Send(new { startup = enabled });
+        }
+        catch (Exception)
+        {
+            MessageBox.Show(this, "Windows could not change the startup setting.", "Shift Sync");
+            Send(new { startup = StartsWithWindows() });
+        }
+    }
+
+    private async Task StartEngine(string[] args)
+    {
+        var homeOverride = Array.IndexOf(args, "--data-dir");
+        var standard = homeOverride < 0;
+        dataHome = standard
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShiftSync", "Data")
+            : Path.GetFullPath(args[homeOverride + 1]);
+        Directory.CreateDirectory(dataHome);
+        if (standard) MigrateData(dataHome);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        localUrl = $"http://127.0.0.1:{port}/";
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        engineHttp.BaseAddress = new Uri(localUrl);
+        engineHttp.DefaultRequestHeaders.Add("X-ShiftSync-Native", token);
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "engine", "ShiftSyncEngine.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.Environment["SHIFTSYNC_HOME"] = dataHome;
+        start.Environment["SHIFTSYNC_PORT"] = port.ToString();
+        start.Environment["SHIFTSYNC_NATIVE_TOKEN"] = token;
+        engine = Process.Start(start) ?? throw new InvalidOperationException("The local engine did not start.");
+        for (var attempt = 0; attempt < 50 && !engine.HasExited; attempt++)
+        {
+            try
+            {
+                UpdateTray(await EngineRequest("native/status"));
+                return;
+            }
+            catch (HttpRequestException)
+            {
+                await Task.Delay(200);
+            }
+        }
+        throw new InvalidOperationException("The local engine could not start. Close Shift Sync and try again.");
+    }
+
+    private static void MigrateData(string destination)
+    {
+        if (File.Exists(Path.Combine(destination, "settings.dpapi"))) return;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\ShiftSync");
+        if (key?.GetValue("LegacyDataPath") is not string source || !Directory.Exists(source))
+            return;
+        string[] files = ["apple.dpapi", "roster.dpapi", "history.dpapi", "official-holidays.dpapi",
+                          "combo-reminders.dpapi", "settings.dpapi"];
+        foreach (string file in files)
+        {
+            var original = Path.Combine(source, file);
+            var target = Path.Combine(destination, file);
+            if (File.Exists(original) && !File.Exists(target))
+                File.Copy(original, target);
+        }
+    }
+
+    private async Task<JsonElement> EngineRequest(string path, object? body = null)
+    {
+        using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, path);
+        if (body is not null)
+        {
+            // The loopback service reads a fixed-size body, so send a known length.
+            request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body));
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        }
+        using var response = await engineHttp.SendAsync(request);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(json.RootElement.TryGetProperty("error", out var error)
+                ? error.GetString() : "The local engine did not complete the action.");
+        return json.RootElement.Clone();
+    }
+
+    private async Task TickTray()
+    {
+        if (ticking || exiting || DateTime.UtcNow < nextStatusCheck)
+            return;
+        ticking = true;
+        nextStatusCheck = DateTime.UtcNow.AddSeconds(15);
+        try
+        {
+            var info = await EngineRequest("native/status");
+            UpdateTray(info);
+            var batch = await EngineRequest("native/reminders", new { });
+            foreach (var reminder in batch.GetProperty("reminders").EnumerateArray())
+            {
+                notifications.ShowBalloonTip(6000, "Combo shift",
+                    $"First shift starts at {reminder.GetProperty("starts").GetString()}. " +
+                    $"Return after the gap at {reminder.GetProperty("returning").GetString()}.",
+                    ToolTipIcon.Info);
+            }
+            if ((!refreshRequested && DateTime.UtcNow < nextRosterCheck) || reading)
+                return;
+            bool manual = refreshRequested;
+            refreshRequested = false;
+            nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
+            if (info.GetProperty("feed").GetBoolean())
+            {
+                if (manual) await EngineRequest("native/pull", new { });
+                return;
+            }
+            var page = info.GetProperty("roster_page").GetString();
+            if (!IsPortal(page))
+            {
+                if (manual) ShowDashboard();
+                return;
+            }
+            if (!IsHttps(roster.Source?.AbsoluteUri))
+            {
+                await RefreshRoster(page);
+                await ReadRoster(false, background: !manual);
+            }
+            else if (!popup.Visible || manual)
+            {
+                await ReadRoster(true, background: !manual);
+            }
+        }
+        catch (Exception)
+        {
+            lastSync.Text = "Sync paused · open Shift Sync";
+        }
+        finally
+        {
+            ticking = false;
+        }
+    }
+
+    private void UpdateTray(JsonElement info)
+    {
+        var destination = new Dictionary<string, string>
+        {
+            ["roster"] = "Roster", ["calendar"] = "Calendar", ["excel"] = "Excel", ["holidays"] = "Holidays"
+        };
+        var times = info.GetProperty("successes").EnumerateObject()
+            .Where(pair => destination.ContainsKey(pair.Name))
+            .Select(pair => (Name: destination[pair.Name], Time: pair.Value.GetDateTimeOffset().ToLocalTime()))
+            .OrderByDescending(pair => pair.Time).ToList();
+        lastSync.Text = times.Count == 0 ? "No successful sync yet"
+            : $"Last sync: {times[0].Name} {times[0].Time:g}";
+        notifications.Text = lastSync.Text.Length <= 63 ? lastSync.Text : "Shift Sync";
+        var changes = info.GetProperty("changes").EnumerateArray().ToList();
+        var unread = new HashSet<string>(changes.Select(item => item.GetProperty("id").GetString()!));
+        if (seenAlerts is not null && info.GetProperty("alerts").GetBoolean())
+        {
+            var fresh = changes.Where(item => !seenAlerts.Contains(item.GetProperty("id").GetString()!)).ToList();
+            if (fresh.Count != 0)
+                notifications.ShowBalloonTip(5000, "Shift Sync", fresh.Any(item => item.GetProperty("kind").GetString() == "Public holiday")
+                    ? "Published holiday dates changed. Open Activity to review your pay estimate."
+                    : $"{fresh.Count} roster changes to review.", ToolTipIcon.Info);
+        }
+        seenAlerts = unread;
+    }
+
+    private async Task RosterNeedsAttention(string message, bool background)
+    {
+        if (!background)
+        {
+            Send(new { error = message });
+            return;
+        }
+        try
+        {
+            await EngineRequest("native/roster-error", new { });
+            if (lastSync.Tag is not true)
+            {
+                lastSync.Tag = true;
+                notifications.ShowBalloonTip(5000, "Shift Sync", message, ToolTipIcon.Info);
+            }
+        }
+        catch (Exception) { }
+    }
+}

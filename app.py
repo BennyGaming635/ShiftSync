@@ -1,0 +1,752 @@
+import csv
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import time
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import urlopen
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from icalendar import Calendar, Event
+from private_store import read_private, write_private
+from holiday_refresh import fetch_published_years
+from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
+from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
+
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.environ.get('SHIFTSYNC_HOME', ROOT / '.local'))
+DATA.mkdir(parents=True, exist_ok=True)
+BOOK = Path.home() / 'Downloads' / 'Ben Budget and Pay Tracker.xlsx'
+PORT = int(os.environ.get('SHIFTSYNC_PORT', '8765'))
+ORIGIN = f'http://127.0.0.1:{PORT}'
+NATIVE_TOKEN = os.environ.get('SHIFTSYNC_NATIVE_TOKEN', '')
+LIMIT = 1024 * 1024
+DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
+               feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
+               excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
+               alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
+               roster_page='')
+state_path = DATA / 'settings.dpapi'
+roster_path = DATA / 'roster.dpapi'
+history_path = DATA / 'history.dpapi'
+holiday_path = DATA / 'official-holidays.dpapi'
+reminded_path = DATA / 'combo-reminders.dpapi'
+apple_path = DATA / 'apple.dpapi'
+saved_settings = read_private(state_path, {}, DATA / 'settings.json')
+settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
+roster_state = read_private(roster_path, None)
+if roster_state is None:
+    old_shifts = DATA / 'shifts.dpapi'
+    roster_state = dict(shifts=read_private(old_shifts, [], DATA / 'shifts.json'),
+                        cancelled={}, alerts=[], overrides={}, weeks=[], owner=uuid4().hex)
+    write_private(roster_path, roster_state)
+    old_shifts.unlink(missing_ok=True)
+shifts = roster_state['shifts']
+history = read_private(history_path, dict(entries=[], successes={}, results={}))
+holiday_cache = read_private(holiday_path, {})
+use_official_updates(holiday_cache)
+reminded = read_private(reminded_path, {})
+apple = read_private(apple_path, None)
+next_poll = 0
+next_holiday_check = 0
+holiday_worker = ThreadPoolExecutor(max_workers=1)
+holiday_job = None
+stop_server = False
+
+
+def zone():
+    return ZoneInfo(settings['zone'])
+
+
+def local_datetime(day, value):
+    value = value.strip()
+    for pattern in ('%H:%M', '%I:%M %p', '%I:%M%p', '%I%p'):
+        try:
+            return datetime.combine(day, datetime.strptime(value, pattern).time(), zone())
+        except ValueError:
+            continue
+    raise ValueError(f'Unrecognised shift time: {value}')
+
+
+def local_date(value):
+    value = ' '.join(value.strip().split())
+    for pattern in ('%Y-%m-%d', '%d/%m/%Y', '%d/%m/%y', '%a %d/%m/%Y', '%A %d/%b/%Y',
+                    '%A %d/%m/%Y', '%a, %d %b %Y', '%d %b %Y', '%A %d %B %Y'):
+        try:
+            return datetime.strptime(value, pattern).date()
+        except ValueError:
+            continue
+    raise ValueError(f'Unrecognised shift date: {value}. The date must include the year.')
+
+
+def shift(begin, end, key='', title='Work shift', location='', unpaid=None, notes=''):
+    begin = (begin.replace(tzinfo=zone()) if begin.tzinfo is None else begin).astimezone(timezone.utc)
+    end = (end.replace(tzinfo=zone()) if end.tzinfo is None else end).astimezone(timezone.utc)
+    minutes = (end - begin).total_seconds() / 60
+    if minutes <= 0 or minutes > 24 * 60 or minutes % 1:
+        raise ValueError('A shift must span between 1 and 1,440 whole minutes.')
+    if unpaid is not None and not 0 <= unpaid < minutes:
+        raise ValueError('Unpaid break minutes must be shorter than the shift.')
+    uid = shift_id(key or begin.isoformat())
+    return dict(uid=uid, begin=begin.isoformat(), end=end.isoformat(),
+                title=title or 'Work shift', location=location, unpaid=unpaid, notes=notes)
+
+
+def shift_id(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:32] + '@local-shift-sync'
+
+
+def from_rows(rows):
+    result = []
+    for row in rows:
+        day = local_date(row['date'])
+        begin = local_datetime(day, row['start'])
+        end = local_datetime(day, row['end'])
+        if end <= begin:
+            end += timedelta(days=1)
+        minutes = (row.get('break_minutes') or '').strip()
+        result.append(shift(begin, end, row.get('id', ''), row.get('title', ''),
+                            row.get('location', ''), int(minutes) if minutes else None,
+                            row.get('notes') or ''))
+    return result
+
+
+def from_ics(data):
+    result = []
+    cancelled = set()
+    for event in Calendar.from_ical(data).walk('VEVENT'):
+        if str(event.get('STATUS', '')).upper() == 'CANCELLED':
+            if event.get('UID') and not event.get('RECURRENCE-ID'):
+                cancelled.add(shift_id(str(event['UID'])))
+            continue
+        if event.get('RRULE') or event.get('RECURRENCE-ID'):
+            raise ValueError('The roster feed must list each shift as a separate event.')
+        begin = event.decoded('DTSTART')
+        if not isinstance(begin, datetime):
+            raise ValueError('The roster feed contains an all-day event. Use a shift-only feed.')
+        end = event.decoded('DTEND') if 'DTEND' in event else begin + event.decoded('DURATION')
+        result.append(shift(begin, end, str(event.get('UID', '')), str(event.get('SUMMARY', '')),
+                            str(event.get('LOCATION', '')), notes=str(event.get('DESCRIPTION', ''))))
+    return result, cancelled
+
+
+ROSTER_DATE = r'(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2}/[A-Za-z]{3}/\d{4}'
+ROSTER_TIME = r'\d{1,2}:\d{2}\s*[AP]M'
+ROSTER_HEADING = r'(?im)^\s*My Roster\s*$'
+ROSTER_SHIFT = re.compile(
+    rf'(?im)^(?P<day>{ROSTER_DATE})\n'
+    rf'(?P<location>[^\n]+)\n'
+    rf'Start\s+(?P<start>{ROSTER_TIME})\s+(?P<start_day>{ROSTER_DATE})\s+'
+    rf'Finish\s+(?P<end>{ROSTER_TIME})\s+(?P<end_day>{ROSTER_DATE})$'
+)
+
+
+def parse_myjob(text):
+    text = '\n'.join(' '.join(line.split()) for line in text.splitlines() if line.strip())
+    if not re.search(ROSTER_HEADING, text):
+        raise ValueError('Open My Roster in the MyJob pop-up.')
+    records = []
+    matches = list(ROSTER_SHIFT.finditer(text))
+    for index, match in enumerate(matches):
+        day = local_date(match['start_day'])
+        if day != local_date(match['day']):
+            raise ValueError('MyJob shows conflicting shift dates. Check the roster before syncing.')
+        begin = local_datetime(day, match['start'])
+        end = local_datetime(local_date(match['end_day']), match['end'])
+        stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        block = re.split(r'(?im)^Roster period from\b', text[match.end():stop], maxsplit=1)[0]
+        lines = [line for line in block.splitlines() if line and
+                 not re.match(r'(?i)^(?:Today$|Initially viewed\b)', line)]
+        notes = '\n'.join(lines)
+        meals = re.findall(r'(?im)^(?:Unpaid (?:meal )?break|Meal break)\s*:?\s*(\d+)\s*(?:minutes?|mins?)\b', notes)
+        rests = re.findall(r'(?im)^(?:Paid (?:rest )?break|Rest break)\s*:?\s*(\d+)\s*(?:minutes?|mins?)\b', notes)
+        item = shift(begin, end, location=match['location'],
+                     unpaid=sum(map(int, meals)) if meals else None, notes=notes)
+        if meals:
+            item['meal_lengths'] = list(map(int, meals))
+        if rests:
+            item['rest_lengths'] = list(map(int, rests))
+        records.append(item)
+    counts = [int(match.group(1) or 0) for match in re.finditer(
+        r'rostered on\s+(\d+)\s+shifts?\s+this week|not been rostered(?: on any shifts)? this week',
+        text, re.IGNORECASE)]
+    starts = re.findall(rf'(?im)^Start\s+{ROSTER_TIME}\b', text)
+    if len(records) != len(starts) or (counts and len(records) != sum(counts)):
+        raise ValueError('Some MyJob shifts could not be read. The previous roster is still available.')
+    periods = [(local_date(a), local_date(b)) for a, b in re.findall(
+        rf'Roster period from ({ROSTER_DATE}) to ({ROSTER_DATE})', text, re.IGNORECASE)]
+    verified = bool(periods) and len(periods) == len(counts)
+    for first, final in periods:
+        if first.weekday() != 0 or final != first + timedelta(days=6):
+            verified = False
+    if verified and any(not any(first <= item_day(item, zone()) <= final for first, final in periods)
+                        for item in records):
+        raise ValueError('Some shift dates fall outside the published roster periods.')
+    if verified:
+        for (first, final), count in zip(periods, counts):
+            if sum(first <= item_day(item, zone()) <= final for item in records) != count:
+                raise ValueError('A published roster week is incomplete. The previous roster is still available.')
+    if not records and not verified:
+        raise ValueError('No shifts were found on My Roster. The previous roster is still available.')
+    return records, {first.isoformat() for first, _ in periods} if verified else set()
+
+
+def roster():
+    if settings['feed']:
+        with urlopen(settings['feed'], timeout=15) as response:
+            if urlparse(response.geturl()).scheme != 'https':
+                raise ValueError('The shift feed must stay on HTTPS.')
+            data = response.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError('The shift feed exceeds 1 MB.')
+        return from_ics(data)
+    raise ValueError('Open MyJob from the Shift Sync desktop window to sync a signed-in roster.')
+
+
+def week_of(day):
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
+def save_roster(updated):
+    global roster_state, shifts
+    write_private(roster_path, updated)
+    roster_state, shifts = updated, updated['shifts']
+
+
+def set_shifts(items, source, *, weeks=(), cancelled=()):
+    if not items and not weeks and not cancelled:
+        raise ValueError('The source returned zero shifts without a confirmed roster week.')
+    tz = zone()
+    active, removed, changes = reconcile(
+        shifts, items, source, lambda item: week_of(item_day(item, tz)) in weeks,
+        cancelled, tz,
+    )
+    today = datetime.now(tz).date()
+    pending = {uid: item for uid, item in roster_state['cancelled'].items()
+               if item_day(item, tz) >= today - timedelta(days=90)}
+    pending.update((item['uid'], item) for item in removed)
+    for item in active:
+        pending.pop(item['uid'], None)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    alerts = [dict(id=uuid4().hex, kind=kind, detail=detail, time=timestamp, read=False)
+              for kind, detail in changes]
+    pay_weeks_seen = sorted(set(roster_state['weeks']) | set(weeks))[-100:]
+    save_roster({**roster_state, 'shifts': active, 'cancelled': pending, 'weeks': pay_weeks_seen,
+                 'alerts': (alerts + roster_state['alerts'])[:100]})
+    return len(changes)
+
+
+def calendar_data(items, combos=None):
+    if combos is None:
+        combos = combo_notes(items, zone())
+    cal = Calendar()
+    cal.add('prodid', '-//Shift Sync//Work Roster//EN')
+    cal.add('version', '2.0')
+    for item in items:
+        event = Event()
+        event.add('uid', item['uid'])
+        event.add('X-SHIFT-SYNC-MANAGED', roster_state['owner'])
+        event.add('dtstamp', datetime.now(timezone.utc))
+        event.add('dtstart', datetime.fromisoformat(item['begin']))
+        event.add('dtend', datetime.fromisoformat(item['end']))
+        event.add('summary', item['title'])
+        if item['location']:
+            event.add('location', item['location'])
+        lines = [line for line in item.get('notes', '').splitlines()
+                 if line.strip().casefold() != 'synced by shiftsync']
+        if item['uid'] in combos:
+            lines.append(combos[item['uid']])
+        lines.append('synced by ShiftSync')
+        event.add('description', '\n'.join(lines))
+        cal.add_component(event)
+    return cal
+
+
+def pay_weeks():
+    return pay_breakdown(shifts, settings, roster_state['overrides'], zone(), roster_state['weeks'])
+
+def write_excel():
+    from excel_sync import write_weekly_pay
+
+    weeks = pay_weeks()
+    if not weeks:
+        raise ValueError('Load your roster first.')
+    return write_weekly_pay(BOOK, {week: entry['inputs'] for week, entry in weeks.items()})
+
+
+def same_event(first, second, *, include_notes=True):
+    keys = ('DTSTART', 'DTEND', 'SUMMARY', 'LOCATION')
+    if include_notes:
+        keys += ('DESCRIPTION',)
+    return all(first.get(key) == second.get(key) for key in keys)
+
+
+def push_calendar(credentials=None, *, check_only=False):
+    from caldav import DAVClient
+    credentials = credentials or apple
+    if not credentials:
+        raise ValueError('Connect Apple Calendar with an app-specific password first.')
+    if not shifts and not roster_state['cancelled'] and not check_only:
+        raise ValueError('Load your roster first.')
+    with DAVClient(url='https://caldav.icloud.com/', username=credentials[0], password=credentials[1],
+                   timeout=15, enable_rfc6764=False) as client:
+        calendars = [cal for cal in client.principal().calendars() if cal.name == settings['name']]
+        if len(calendars) != 1:
+            raise ValueError('Create one iCloud calendar with the exact name shown in settings.')
+        if check_only:
+            return 'Apple Calendar connected. The sign-in is saved on this PC.'
+        cal = calendars[0]
+        existing = {str(event.icalendar_component.get('UID')): event for event in cal.events()}
+        added = updated = removed = skipped = 0
+        combos = combo_notes(shifts, zone())
+        for item in shifts:
+            current = existing.get(item['uid'])
+            new = calendar_data([item], combos)
+            if current:
+                current_component = current.icalendar_component
+                new_component = new.walk('VEVENT')[0]
+                marker = str(current_component.get('X-SHIFT-SYNC-MANAGED', ''))
+                if marker and marker != roster_state['owner']:
+                    skipped += 1
+                    continue
+                if same_event(current_component, new_component) and marker:
+                    continue
+                if 'SEQUENCE' in current_component:
+                    new_component.add('sequence', current_component['SEQUENCE'])
+                current.data = new.to_ical().decode()
+                current.save(no_create=True)
+                updated += 1
+            else:
+                cal.save_event(new.to_ical().decode(), no_overwrite=True)
+                added += 1
+        for uid, item in roster_state['cancelled'].items():
+            current = existing.get(uid)
+            if current is None:
+                continue
+            component = current.icalendar_component
+            marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
+            expected = calendar_data([item]).walk('VEVENT')[0]
+            if marker != roster_state['owner'] and (marker or not same_event(component, expected, include_notes=False)):
+                skipped += 1
+                continue
+            current.delete()
+            removed += 1
+    summary = f'{added} added, {updated} updated, {removed} removed.'
+    if skipped:
+        summary += f' {skipped} events skipped because ownership could not be confirmed.'
+    return summary
+
+
+def record(destination, message, success):
+    global history
+    timestamp = datetime.now(timezone.utc).isoformat()
+    entries = [dict(destination=destination, message=message, success=success, time=timestamp)]
+    successes = {**history['successes'], **({destination: timestamp} if success else {})}
+    updated = dict(entries=(entries + history['entries'])[:100], successes=successes,
+                   results={**history['results'], destination: message})
+    write_private(history_path, updated)
+    history = updated
+
+
+def start_holiday_refresh():
+    global holiday_job, next_holiday_check
+    if holiday_job is not None:
+        return
+    year = datetime.now(zone()).year
+    holiday_job = holiday_worker.submit(fetch_published_years, (year, year + 1))
+    next_holiday_check = time.monotonic() + 86400
+
+
+def holiday_minutes():
+    try:
+        return {week: values['inputs'][3] for week, values in pay_weeks().items()}
+    except ValueError:
+        return {}
+
+
+def finish_holiday_refresh():
+    global holiday_cache, holiday_job
+    if holiday_job is None or not holiday_job.done():
+        return
+    job, holiday_job = holiday_job, None
+    try:
+        found, unavailable = job.result()
+        if not found:
+            record('holidays', 'No official dates could be refreshed. Saved dates are still in use.', False)
+            return
+        before = {(r['date'], r['start'], r['end'], r['name']) for r in active_holidays(settings)}
+        previous_pay = holiday_minutes()
+        sources = holiday_cache | found
+        write_private(holiday_path, sources)
+        use_official_updates(sources)
+        holiday_cache = sources
+        after = {(r['date'], r['start'], r['end'], r['name']) for r in active_holidays(settings)}
+        revised_pay = holiday_minutes()
+        dates = sorted({item[0] for item in before ^ after})
+        affected = [(week, revised_pay.get(week, 0) - previous_pay.get(week, 0))
+                    for week in sorted(previous_pay.keys() | revised_pay.keys())
+                    if previous_pay.get(week, 0) != revised_pay.get(week, 0)]
+        statewide = [key for key in found if key.isnumeric()]
+        regional = sorted({key.split('-')[0] for key in found if '-' in key})
+        summary = 'Checked published calendars.'
+        if statewide:
+            summary += ' Fair Work: ' + ', '.join(statewide) + '.'
+        if regional:
+            summary += ' Local dates: ' + ', '.join(regional) + '.'
+        summary += f' {len(dates)} holiday dates changed for your selection.'
+        if unavailable:
+            summary += ' No verified update for ' + ', '.join(map(str, unavailable)) + '.'
+        if dates:
+            detail = 'Changed dates: ' + ', '.join(dates[:8])
+            if len(dates) > 8:
+                detail += f' and {len(dates) - 8} more'
+            if affected:
+                detail += '. Estimated holiday pay time: ' + ', '.join(
+                    f'{week} ({change:+d} min)' for week, change in affected[:8])
+            alert = dict(id=uuid4().hex, kind='Public holiday', detail=detail,
+                         time=datetime.now(timezone.utc).isoformat(), read=False)
+            save_roster({**roster_state, 'alerts': ([alert] + roster_state['alerts'])[:100]})
+        record('holidays', summary, True)
+    except (OSError, ValueError):
+        record('holidays', 'Could not apply official dates. Review the saved calendar.', False)
+
+
+def claim_combo_reminders():
+    global reminded
+    if not settings['combo_reminders']:
+        return []
+    now = datetime.now(timezone.utc)
+    ready = upcoming_combo_reminders(shifts, zone(), now, settings['combo_lead'], reminded)
+    if not ready:
+        return []
+    oldest = (now - timedelta(days=14)).isoformat()
+    updated = {uid: timestamp for uid, timestamp in reminded.items() if timestamp >= oldest}
+    updated.update((entry['id'], now.isoformat()) for entry in ready)
+    write_private(reminded_path, updated)
+    reminded = updated
+    return ready
+
+
+def save_roster_page(url):
+    page = urlparse(url)
+    if (page.scheme != 'https' or page.hostname != 'myrestaurant.mcdonalds.com.au' or
+            page.username or page.password):
+        return
+    if settings['roster_page'] != url:
+        updated = {**settings, 'roster_page': url}
+        write_private(state_path, updated)
+        settings.update(updated)
+
+
+def run_destination(destination, action, *, raise_on_failure=False):
+    try:
+        message = action()
+    except Exception as error:
+        fallback = {'excel': 'Excel could not save the tracker. Close it and retry.',
+                    'calendar': 'iCloud could not sync. Check access and reconnect.',
+                    'roster': 'MyJob could not sync. Check the feed or sign-in.'}
+        message = str(error) if isinstance(error, ValueError) else fallback[destination]
+        record(destination, message, False)
+        if raise_on_failure:
+            raise ValueError(message) from error
+        return
+    record(destination, message, True)
+    return True
+
+
+def update_outputs():
+    for key, action in [('excel', write_excel), ('calendar', push_calendar)]:
+        if settings[key]:
+            run_destination(key, action)
+
+
+def save_myjob(raw):
+    items, weeks = parse_myjob(raw)
+    changes = set_shifts(items, 'myjob', weeks=weeks)
+    return f'MyJob returned {len(items)} shifts. {changes} changes found.'
+
+
+def import_roster(raw):
+    raw = raw.lstrip('\ufeff').strip()
+    if re.search(ROSTER_HEADING, raw):
+        return save_myjob(raw)
+    if raw.startswith('BEGIN:VCALENDAR'):
+        items, cancelled = from_ics(raw)
+    else:
+        rows = csv.DictReader(io.StringIO(raw))
+        if not {'date', 'start', 'end'}.issubset(rows.fieldnames or []):
+            raise ValueError('CSV headers must include date,start,end.')
+        items, cancelled = from_rows(rows), set()
+    changes = set_shifts(items, 'import', cancelled=cancelled)
+    return f'Imported {len(items)} shifts. {changes} changes found.'
+
+
+def pull(*, manual=False):
+    global next_poll
+    next_poll = time.monotonic() + settings['interval'] * 60
+    def pull_feed():
+        items, cancelled = roster()
+        source = 'feed:' + hashlib.sha256(settings['feed'].encode()).hexdigest()
+        changes = set_shifts(items, source, cancelled=cancelled)
+        return f'Feed returned {len(items)} shifts. {changes} changes found.'
+
+    if run_destination('roster', pull_feed, raise_on_failure=manual):
+        update_outputs()
+
+
+def status():
+    try:
+        weeks = pay_weeks()
+        pay_error = ''
+    except ValueError as error:
+        weeks = {}
+        pay_error = str(error)
+    public = {key: value for key, value in settings.items() if key not in ('roster_page',)}
+    public['feed'] = ''
+    cards = []
+    combos = combo_notes(shifts, zone())
+    for item in shifts:
+        breaks, label = shift_breaks(item, settings, roster_state['overrides'])
+        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(zone()).isoformat()
+                                 for k in ('begin', 'end')},
+                      'breaks': breaks, 'break_label': label, 'duration': duration(item),
+                      'combo': combos.get(item['uid'], '')})
+    return dict(settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
+                shifts=cards, weeks=weeks, pay_error=pay_error, results=history['results'],
+                successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
+                workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
+                holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
+                holiday_refreshing=holiday_job is not None)
+
+
+def set_breaks(uid, entries):
+    item = next((item for item in shifts if item['uid'] == uid), None)
+    if item is None:
+        raise ValueError('This shift is no longer in your roster.')
+    overrides = dict(roster_state['overrides'])
+    if entries is None:
+        overrides.pop(uid, None)
+    else:
+        if not isinstance(entries, list) or len(entries) > 12:
+            raise ValueError('Enter up to twelve breaks for this shift.')
+        if any(not isinstance(entry, dict) or type(entry.get('after')) is not int or
+               type(entry.get('minutes')) is not int or type(entry.get('paid')) is not bool
+               for entry in entries):
+            raise ValueError('Break timing must be entered in whole minutes.')
+        entries = sorted(entries, key=lambda entry: entry['after'])
+        end = 0
+        for entry in entries:
+            after, minutes = entry['after'], entry['minutes']
+            if after < end or minutes <= 0 or after + minutes > duration(item):
+                raise ValueError('Breaks must fit within the shift and cannot overlap.')
+            end = after + minutes
+        if sum(entry['minutes'] for entry in entries if not entry['paid']) >= duration(item):
+            raise ValueError('Unpaid breaks must leave some paid time in the shift.')
+        overrides[uid] = [{key: entry[key] for key in ('after', 'minutes', 'paid')} for entry in entries]
+    save_roster({**roster_state, 'overrides': overrides})
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, body, kind, code=200, **headers):
+        self.send_response(code)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        for key, value in headers.items():
+            self.send_header(key.replace('_', '-'), value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, data, code=200):
+        self.reply(json.dumps(data).encode(), 'application/json', code)
+
+    def valid_host(self):
+        return self.headers.get('Host') == f'127.0.0.1:{PORT}'
+
+    def native_access(self):
+        return self.valid_host() and NATIVE_TOKEN and hmac.compare_digest(
+            self.headers.get('X-ShiftSync-Native', ''), NATIVE_TOKEN)
+
+    def do_GET(self):
+        if not self.valid_host():
+            self.json({'error': 'Open the app using its localhost address.'}, 403)
+        elif self.path == '/':
+            self.reply((ROOT / 'index.html').read_bytes(), 'text/html; charset=utf-8')
+        elif self.path == '/ui.js':
+            self.reply((ROOT / 'ui.js').read_bytes(), 'text/javascript; charset=utf-8')
+        elif self.path == '/status':
+            self.json(status())
+        elif self.path == '/native/status' and self.native_access():
+            self.json(dict(successes=history['successes'], results=history['results'],
+                           interval=settings['interval'], feed=bool(settings['feed']),
+                           roster_page=settings['roster_page'], alerts=settings['alerts'],
+                           changes=[{'id': alert['id'], 'kind': alert['kind']}
+                                    for alert in roster_state['alerts'] if not alert['read']]))
+        elif self.path == '/shifts.ics':
+            self.reply(calendar_data(shifts).to_ical(), 'text/calendar',
+                       Content_Disposition='attachment; filename="work-shifts.ics"')
+        else:
+            self.json({'error': 'Unknown page.'}, 404)
+
+    def do_POST(self):
+        global settings, apple, next_poll, next_holiday_check, stop_server
+        native = self.path.startswith('/native/')
+        if (not self.valid_host() or
+                (native and not self.native_access()) or (not native and self.headers.get('Origin') != ORIGIN)):
+            self.json({'error': 'Open the app using its localhost address.'}, 403)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= LIMIT:
+                raise ValueError('The submitted data is missing or larger than 1 MB.')
+            payload = json.loads(self.rfile.read(size))
+            if self.path == '/native/stop':
+                stop_server = True
+                self.json(dict(ok=True))
+                return
+            if self.path == '/native/reminders':
+                self.json(dict(reminders=claim_combo_reminders()))
+                return
+            if self.path == '/native/roster':
+                def receive_roster():
+                    message = save_myjob(payload['roster'])
+                    save_roster_page(payload.get('url', ''))
+                    return message
+
+                before = len(roster_state['alerts'])
+                first = roster_state['alerts'][0]['id'] if before else None
+                run_destination('roster', receive_roster, raise_on_failure=True)
+                update_outputs()
+                alerts = roster_state['alerts']
+                count = next((i for i, alert in enumerate(alerts) if alert['id'] == first), len(alerts))
+                self.json(dict(changes=count if settings['alerts'] else 0))
+                return
+            if self.path == '/native/pull':
+                pull(manual=True)
+                self.json(dict(ok=True))
+                return
+            if self.path == '/native/roster-error':
+                record('roster', 'MyJob needs your sign-in. Open Shift Sync and go to My Roster.', False)
+                self.json(dict(ok=True))
+                return
+            if self.path == '/settings':
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k != 'roster_page'}
+                if not updated['feed'] and not payload.get('clear_feed'):
+                    updated['feed'] = settings['feed']
+                url = urlparse(updated['url'])
+                if url.scheme != 'https' or url.hostname != 'myrestaurant.mcdonalds.com.au' or url.username or url.password:
+                    raise ValueError('Enter your HTTPS MyJob page on myrestaurant.mcdonalds.com.au.')
+                if updated['feed'] and urlparse(updated['feed']).scheme != 'https':
+                    raise ValueError('Use an HTTPS or webcal shift feed URL.')
+                ZoneInfo(updated['zone'])
+                custom_holidays(updated['holiday'])
+                code = updated['jurisdiction']
+                areas = updated['holiday_areas']
+                if code not in JURISDICTIONS or not isinstance(areas, list) or any(area not in AREAS[code] for area in areas):
+                    raise ValueError('Choose a valid state or territory and its local holiday areas.')
+                if not 5 <= updated['interval'] <= 1440:
+                    raise ValueError('The sync interval must be between 5 and 1,440 minutes.')
+                if type(updated['meal_minutes']) is not int or not 30 <= updated['meal_minutes'] <= 60:
+                    raise ValueError('Default meal breaks must be between 30 and 60 minutes.')
+                if updated['long_shift'] not in ('two_rests', 'two_meals'):
+                    raise ValueError('Select a break pattern for shifts of 9 hours or more.')
+                if type(updated['combo_lead']) is not int or not 5 <= updated['combo_lead'] <= 240:
+                    raise ValueError('Set the combo reminder 5 to 240 minutes before the shift.')
+                if updated['holiday_refresh'] and not settings['holiday_refresh']:
+                    next_holiday_check = 0
+                write_private(state_path, updated)
+                settings = updated
+                next_poll = time.monotonic() + updated['interval'] * 60
+            elif self.path == '/desktop-roster':
+                run_destination('roster', lambda: save_myjob(payload['roster']), raise_on_failure=True)
+                save_roster_page(payload.get('url', ''))
+                update_outputs()
+            elif self.path == '/pull':
+                pull(manual=True)
+            elif self.path == '/import':
+                run_destination('roster', lambda: import_roster(payload['data']), raise_on_failure=True)
+                update_outputs()
+            elif self.path == '/excel':
+                run_destination('excel', write_excel, raise_on_failure=True)
+            elif self.path == '/apple':
+                email = payload.get('email', '').strip()
+                password = payload.get('password', '').strip()
+                if not email or not password:
+                    raise ValueError('Enter your Apple Account email and an app-specific password.')
+                credentials = (email, password)
+                push_calendar(credentials, check_only=True)
+                write_private(apple_path, credentials)
+                apple = credentials
+            elif self.path == '/forget-apple':
+                apple_path.unlink(missing_ok=True)
+                apple = None
+            elif self.path == '/calendar':
+                run_destination('calendar', push_calendar, raise_on_failure=True)
+            elif self.path == '/breaks':
+                set_breaks(payload['uid'], payload['entries'])
+            elif self.path == '/read-alerts':
+                save_roster({**roster_state, 'alerts': [{**alert, 'read': True}
+                                                       for alert in roster_state['alerts']]})
+            elif self.path == '/roster-error':
+                record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
+            elif self.path == '/refresh-holidays':
+                start_holiday_refresh()
+            else:
+                raise ValueError('Unknown action.')
+            self.json(status())
+        except Exception as error:
+            message = str(error) if isinstance(error, ValueError) else 'The action failed. Check the source, connection or application and retry.'
+            self.json({'error': message}, 400)
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == '__main__':
+    try:
+        server = HTTPServer(('127.0.0.1', PORT), Handler)
+    except OSError:
+        with urlopen(f'{ORIGIN}/status', timeout=2) as response:
+            existing = json.load(response)
+        if existing.get('workbook') != BOOK.name or 'feed_saved' not in existing:
+            raise RuntimeError(f'Port {PORT} is in use by another app.')
+        if '--desktop' in os.sys.argv:
+            subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
+        raise SystemExit(0)
+    server.timeout = 2
+    print(f'Shift Sync is running at {ORIGIN}. Keep this window open.', flush=True)
+    desktop = None
+    if '--desktop' in os.sys.argv:
+        desktop = subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
+    last_holiday_success = history['successes'].get('holidays')
+    if last_holiday_success:
+        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_holiday_success)).total_seconds()
+        next_holiday_check = time.monotonic() + max(0, 86400 - elapsed)
+    while not stop_server and (desktop is None or desktop.poll() is None):
+        server.handle_request()
+        if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
+            start_holiday_refresh()
+        finish_holiday_refresh()
+        if settings['feed'] and time.monotonic() >= next_poll:
+            try:
+                pull()
+            except OSError:
+                print('Could not save scheduled sync results to disk.', flush=True)
+    server.server_close()
+
+
+
+
+
+

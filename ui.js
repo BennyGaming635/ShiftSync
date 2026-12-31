@@ -1,0 +1,471 @@
+'use strict';
+
+const el = id => document.getElementById(id);
+const put = (id, value) => { el(id).textContent = value; };
+const desktop = window.chrome?.webview;
+const form = el('settingsForm');
+const destinations = {roster:'MyJob roster', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
+const views = ['roster','pay','activity'];
+const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
+const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11, 16);
+const at = value => value ? dateFormat.format(new Date(value)) : 'No successful sync yet';
+const hours = value => value ? (value / 60).toFixed(2) : '–';
+let current, busy = false, pulling = false, rosterReady = false, nextPull = 0;
+let setupOpen = false, step = 0, breakShift;
+let requestVersion = 0;
+let holidayAreas = [];
+
+function message(text, error = false) {
+  for (const id of ['message', 'setupMessage']) {
+    put(id, text);
+    el(id).classList.toggle('error', error);
+  }
+}
+function makeRows(id, entries) {
+  const body = el(id).tBodies[0];
+  body.replaceChildren(...entries.map(values => {
+    const row = document.createElement('tr');
+    for (const value of values) {
+      const cell = row.insertCell();
+      if (value instanceof Node) cell.append(value);
+      else cell.textContent = value;
+    }
+    return row;
+  }));
+}
+function holidayTime(minutes) {
+  return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+}
+function renderHolidays() {
+  if (!current) return;
+  const region = current.settings.jurisdiction;
+  const years = [...new Set([...current.holiday_years, ...current.holidays.map(row => row.date.slice(0, 4))])].sort();
+  const field = el('holidayYear');
+  const now = new Date().getFullYear().toString();
+  const selected = years.includes(field.value) ? field.value : years.includes(now) ? now : years.at(-1);
+  field.replaceChildren(...years.map(year => new Option(year, year, false, year === selected)));
+  const list = current.holidays.filter(row => row.date.startsWith(selected));
+  put('holidayPlace', region);
+  put('holidayRange', current.jurisdictions[region][0] + ' · published ' + current.holiday_years.join('–'));
+  makeRows('holidayTable', list.map(row => [
+    row.date, row.name + (row.tentative ? ' (subject to change)' : ''), row.start === 0 && row.end === 1440 ? 'All day' :
+      holidayTime(row.start) + '–' + holidayTime(row.end), row.area || 'Across jurisdiction'
+  ]));
+  put('holidayNote', region === 'VIC' && selected === '2027' && !list.some(row => row.name.includes('AFL Grand Final'))
+    ? 'The 2027 AFL Grand Final holiday date is pending.'
+    : list.length ? '' : 'No holidays in the selected year.');
+  const outside = current.shifts.some(shift => !current.holiday_years.includes(shift.begin.slice(0, 4)) ||
+                                              !current.holiday_years.includes(shift.end.slice(0, 4)));
+  put('holidayCoverage', outside ? 'Some shifts are outside the bundled holiday calendar. Review those dates before writing to Excel.' : '');
+}
+el('holidayYear').onchange = renderHolidays;
+
+function button(text, action) {
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.textContent = text;
+  control.onclick = action;
+  return control;
+}
+function item(title, detail, date, highlight = false) {
+  const row = document.createElement('div');
+  row.className = 'list-item';
+  const label = document.createElement('strong');
+  label.textContent = title;
+  row.append(label, document.createTextNode(detail));
+  if (highlight) {
+    const marker = document.createElement('span');
+    marker.className = 'badge';
+    marker.textContent = 'New';
+    row.append(' ', marker);
+  }
+  const meta = document.createElement('p');
+  meta.textContent = at(date);
+  row.append(meta);
+  return row;
+}
+function breakLabel(shift) {
+  if (!shift.breaks) return 'Needs review';
+  if (!shift.breaks.length) return 'None';
+  return shift.breaks.map(entry => entry.minutes + ' min ' + (entry.paid ? 'paid' : 'unpaid')).join(', ');
+}
+function shiftDetails(shift) {
+  const content = document.createElement('div');
+  content.append(shift.location || shift.title);
+  if (shift.combo) {
+    const combo = document.createElement('span');
+    combo.className = 'shift-meta';
+    combo.textContent = shift.combo;
+    content.append(combo);
+  }
+  if (shift.notes) {
+    const details = document.createElement('details');
+    details.className = 'shift-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Shift notes';
+    const notes = document.createElement('div');
+    notes.textContent = shift.notes;
+    details.append(summary, notes);
+    content.append(details);
+  }
+  return content;
+}
+function render(data) {
+  const previous = current;
+  current = data;
+  if (!previous && !data.settings.onboarded) openSetup();
+
+  if (previous && data.settings.alerts && !window.shiftSyncInstalled) {
+    const known = new Set(previous.alerts.map(alert => alert.id));
+    const added = data.alerts.filter(alert => !alert.read && !known.has(alert.id));
+    if (added.length) {
+      desktop?.postMessage({action:'notify', count:added.length});
+    }
+  }
+  const next = data.shifts.find(shift => Date.parse(shift.end) > Date.now());
+  put('nextShift', next ? 'Next shift ' + shiftTime(next.begin) : 'No upcoming shifts');
+  put('rosterStatus', data.results.roster || 'Connect MyJob to load your shifts.');
+  put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
+  put('excelStatus', data.results.excel || data.workbook + ' in Downloads');
+  renderHolidays();
+  put('holidayUpdate', data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
+    data.results.holidays || 'Fair Work dates are checked daily when enabled.');
+  el('refreshHolidays').disabled = data.holiday_refreshing;
+  put('calendarName', data.settings.name);
+  put('feedStatus', data.feed_saved ? 'A private feed is saved.' : 'No private feed saved.');
+  put('setupCalendar', data.connected ? 'Apple Calendar connected.' : 'You can connect now or later.');
+  if (data.successes.roster) put('setupRoster', data.results.roster);
+  el('forgetApple').hidden = !data.connected;
+  el('empty').hidden = data.shifts.length > 0;
+  el('shiftTable').hidden = !data.shifts.length;
+  makeRows('shiftTable', data.shifts.map(shift => {
+    const edit = button('Edit', () => editBreak(shift));
+    edit.setAttribute('aria-label', 'Edit breaks for ' + shiftTime(shift.begin));
+    return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), edit];
+  }));
+  const weeks = Object.entries(data.weeks).reverse();
+  el('payTable').hidden = !weeks.length;
+  put('payEmpty', data.pay_error || (weeks.length ? '' : 'Refresh your roster to preview pay.'));
+  makeRows('payTable', weeks.map(([week, values]) => {
+    const categories = values.inputs.slice(0, 6);
+    return [week, ...categories.map(hours), hours(values.paid_break), hours(values.unpaid),
+            hours(categories.reduce((sum, value) => sum + value, 0))];
+  }));
+  const unread = data.alerts.filter(alert => !alert.read).length;
+  el('unread').hidden = !unread;
+  put('unread', unread);
+  el('readAlerts').disabled = !unread;
+  el('noAlerts').hidden = !!data.alerts.length;
+  el('noHistory').hidden = !!data.history.length;
+  el('alertsList').replaceChildren(...data.alerts.map(alert => item(alert.kind, alert.detail, alert.time, !alert.read)));
+  el('historyList').replaceChildren(...data.history.map(row =>
+    item(destinations[row.destination], (row.success ? '' : 'Failed · ') + row.message, row.time)));
+  el('successes').replaceChildren(...Object.entries(destinations).map(([key, label]) =>
+    item(label, '', data.successes[key])));
+}
+async function post(path, data = {}, success = '', errorId = '') {
+  if (busy) return false;
+  busy = true;
+  requestVersion++;
+  if (errorId) put(errorId, '');
+  message('Working…');
+  try {
+    const response = await fetch('/' + path, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    render(result);
+    message(success);
+    return true;
+  } catch (error) {
+    message(error.message, true);
+    if (errorId) put(errorId, error.message);
+    if (path === 'desktop-roster') desktop?.postMessage({action:'error', text:error.message});
+    return false;
+  } finally {
+    busy = false;
+  }
+}
+
+const setupPages = [
+  ['✓', 'Welcome to Shift Sync', 'Your roster, calendar and pay tracker in one place.'],
+  ['◷', 'Connect MyJob', 'Bring in your roster from the pop-up. You can also connect later.'],
+  ['Ⅱ', 'Set your breaks', 'Choose your default meal duration and long-shift pattern.'],
+  ['↔', 'Choose what to sync', 'Connect Apple Calendar or turn on automatic Excel updates.']
+];
+function showStep(index) {
+  step = index;
+  const [icon, title, summary] = setupPages[index];
+  put('setupIcon', icon);
+  put('setupTitle', title);
+  put('setupSummary', summary);
+  for (const pane of document.querySelectorAll('[data-step]')) pane.hidden = Number(pane.dataset.step) !== index;
+  el('setupBack').disabled = index === 0;
+  put('setupNext', index === setupPages.length - 1 ? 'Finish setup' : 'Continue');
+  el('steps').replaceChildren(...setupPages.map((_, position) => {
+    const dot = document.createElement('i');
+    if (position === index) dot.className = 'active';
+    return dot;
+  }));
+  el('steps').setAttribute('aria-label', 'Step ' + (index + 1) + ' of ' + setupPages.length);
+  el('setupTitle').focus();
+}
+function openSetup() {
+  setupOpen = true;
+  el('settingsDialog').close();
+  el('setup').hidden = false;
+  el('dashboard').hidden = true;
+  el('setupMeal').value = current.settings.meal_minutes;
+  el('setupLong').value = current.settings.long_shift;
+  el('setupAutoCalendar').checked = current.settings.calendar;
+  el('setupAutoExcel').checked = current.settings.excel;
+  showStep(0);
+}
+el('setupBack').onclick = () => showStep(Math.max(0, step - 1));
+el('setupNext').onclick = async () => {
+  if (step === 2 && !el('setupMeal').reportValidity()) return;
+  if (step < setupPages.length - 1) { showStep(step + 1); return; }
+  if (await post('settings', {
+    onboarded:true, meal_minutes:Number(el('setupMeal').value),
+    long_shift:el('setupLong').value,
+    calendar:el('setupAutoCalendar').checked, excel:el('setupAutoExcel').checked
+  }, 'Setup complete.')) {
+    setupOpen = false;
+    el('setup').hidden = true;
+    el('dashboard').hidden = false;
+  }
+};
+
+function showView(view) {
+  for (const name of views) {
+    el(name + 'View').hidden = name !== view;
+    const tab = document.querySelector('[data-view="' + name + '"]');
+    if (name === view) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+}
+for (const control of document.querySelectorAll('[data-view]')) {
+  control.onclick = () => showView(control.dataset.view);
+}
+for (const control of document.querySelectorAll('[data-close]')) {
+  control.onclick = () => el(control.dataset.close).close();
+}
+el('settingsButton').onclick = () => {
+  form.elements.jurisdiction.replaceChildren(...Object.entries(current.jurisdictions)
+    .map(([code, info]) => new Option(info[0], code)));
+  for (const [key, value] of Object.entries(current.settings)) {
+    const field = form.elements.namedItem(key);
+    if (!field) continue;
+    if (field.type === 'checkbox') field.checked = value;
+    else field.value = value;
+  }
+  form.elements.clear_feed.checked = false;
+  holidayAreas = [...current.settings.holiday_areas];
+  renderHolidayAreas();
+  put('settingsError','');
+  el('settingsDialog').showModal();
+};
+function renderHolidayAreas() {
+  const choices = current.holiday_regions[form.elements.jurisdiction.value];
+  el('holidayAreaOptions').hidden = !choices.length;
+  el('holidayAreaInput').value = '';
+  put('holidayAreaError', '');
+  el('holidayAreaChoices').replaceChildren(...choices.map(area => new Option(area, area)));
+  el('holidayAreaList').replaceChildren(...holidayAreas.map(area => {
+    const remove = button(area + ' ×', () => {
+      holidayAreas = holidayAreas.filter(selected => selected !== area);
+      renderHolidayAreas();
+    });
+    remove.setAttribute('aria-label', 'Remove ' + area);
+    return remove;
+  }));
+}
+form.elements.jurisdiction.onchange = () => {
+  holidayAreas = [];
+  form.elements.zone.value = current.jurisdictions[form.elements.jurisdiction.value][1];
+  renderHolidayAreas();
+};
+el('addHolidayArea').onclick = () => {
+  const area = el('holidayAreaInput').value.trim();
+  if (!current.holiday_regions[form.elements.jurisdiction.value].includes(area)) {
+    put('holidayAreaError', 'Choose an area from the list.');
+    return;
+  }
+  if (!holidayAreas.includes(area)) holidayAreas.push(area);
+  renderHolidayAreas();
+};
+form.onsubmit = async event => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(form));
+  for (const key of ['excel','calendar','clear_feed','alerts','combo_reminders','holiday_refresh']) values[key] = form.elements[key].checked;
+  values.interval = Number(values.interval);
+  values.combo_lead = Number(values.combo_lead);
+  values.meal_minutes = Number(values.meal_minutes);
+  values.holiday_areas = holidayAreas;
+  values.feed = values.clear_feed ? '' : values.feed.trim().replace(/^webcal:/i, 'https:');
+  if (await post('settings', values, 'Settings saved.', 'settingsError')) {
+    nextPull = Date.now() + current.settings.interval * 60000;
+    el('settingsDialog').close();
+  }
+};
+el('restartSetup').onclick = openSetup;
+
+function showApple() {
+  put('appleError','');
+  el('appleDialog').showModal();
+}
+el('calendarConnect').onclick = showApple;
+el('setupApple').onclick = showApple;
+el('appleForm').onsubmit = async event => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(event.currentTarget));
+  event.currentTarget.elements.password.value = '';
+  if (await post('apple', values, 'Apple sign-in saved.', 'appleError')) el('appleDialog').close();
+};
+el('forgetApple').onclick = () => {
+  el('forgetDialog').returnValue = '';
+  el('forgetDialog').showModal();
+};
+el('forgetDialog').onclose = async () => {
+  if (el('forgetDialog').returnValue === 'forget' &&
+      await post('forget-apple', {}, 'Saved Apple sign-in removed.', 'appleError')) el('appleDialog').close();
+};
+
+function openPortal() {
+  if (!desktop) { message('Start Shift Sync from its Windows launcher to open MyJob.', true); return; }
+  if (current) desktop.postMessage({action:'show', url:current.settings.url});
+}
+el('portal').onclick = openPortal;
+el('setupPortal').onclick = openPortal;
+function pullRoster() {
+  if (busy || pulling || !current) return;
+  if (current.feed_saved) {
+    post('pull', {}, 'Roster refreshed.');
+  } else if (desktop) {
+    pulling = true;
+    nextPull = Date.now() + current.settings.interval * 60000;
+    message('Refreshing MyJob…');
+    desktop.postMessage({action:'pull'});
+  } else {
+    message('Start Shift Sync from its Windows launcher to open MyJob.', true);
+  }
+}
+el('pull').onclick = pullRoster;
+desktop?.addEventListener('message', async ({data}) => {
+  if (typeof data.startup === 'boolean') {
+    el('startupOption').hidden = false;
+    el('startWithWindows').checked = data.startup;
+    return;
+  }
+  pulling = false;
+  if (data.synced) {
+    await refresh();
+    message('MyJob roster synced.');
+    return;
+  }
+  if (data.error) {
+    if (!window.shiftSyncInstalled) await post('roster-error');
+    message(data.error, true);
+    desktop.postMessage({action:'error', text:data.error});
+    return;
+  }
+  if (typeof data.roster !== 'string') return;
+  if (await post('desktop-roster', {roster:data.roster, url:data.url}, 'MyJob roster synced.')) {
+    rosterReady = true;
+    nextPull = Date.now() + current.settings.interval * 60000;
+    desktop.postMessage({action:'accepted'});
+  }
+});
+el('excelButton').onclick = () => post('excel', {}, 'Excel update finished.');
+el('calendarButton').onclick = () => post('calendar', {}, 'Apple Calendar sync finished.');
+el('readAlerts').onclick = () => post('read-alerts', {}, 'Roster alerts marked as read.');
+el('refreshHolidays').onclick = () => post('refresh-holidays', {}, 'Checking official holiday dates.');
+el('startWithWindows').onchange = event => desktop?.postMessage({action:'startup', enabled:event.currentTarget.checked});
+if (window.shiftSyncInstalled) desktop?.postMessage({action:'startup-status'});
+el('importOpen').onclick = () => {
+  el('settingsDialog').close();
+  put('importError','');
+  el('importDialog').showModal();
+};
+el('importButton').onclick = async () => {
+  const file = el('file').files[0];
+  if (file && file.size > 1024 * 1024) { put('importError','Select a file smaller than 1 MB.'); return; }
+  if (await post('import', {data:file ? await file.text() : el('importText').value}, 'Roster imported.', 'importError')) {
+    el('file').value = '';
+    el('importText').value = '';
+    el('importDialog').close();
+  }
+};
+
+function breakRow(entry) {
+  const row = document.createElement('div');
+  row.className = 'break-row';
+  for (const [key, label, minimum] of [['after','Minutes after start',0],['minutes','Duration (minutes)',1]]) {
+    const wrapper = document.createElement('label');
+    wrapper.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.name = key;
+    input.min = minimum;
+    input.max = breakShift.duration;
+    input.required = true;
+    input.value = entry[key];
+    wrapper.append(input);
+    row.append(wrapper);
+  }
+  const type = document.createElement('label');
+  type.textContent = 'Break type';
+  const choice = document.createElement('select');
+  choice.name = 'paid';
+  choice.add(new Option('Unpaid', 'false', false, !entry.paid));
+  choice.add(new Option('Paid', 'true', false, entry.paid));
+  type.append(choice);
+  row.append(type, button('Remove', () => row.remove()));
+  el('breakRows').append(row);
+}
+function editBreak(shift) {
+  breakShift = shift;
+  put('breakShift', shiftTime(shift.begin) + ' to ' + shiftTime(shift.end) + ' · ' + shift.break_label);
+  put('breakError','');
+  el('breakRows').replaceChildren();
+  for (const entry of shift.breaks || []) breakRow(entry);
+  el('breakDialog').showModal();
+}
+el('addBreak').onclick = () => {
+  if (el('breakRows').children.length < 12) breakRow({after:'',minutes:'',paid:false});
+};
+async function saveBreaks(entries) {
+  if (await post('breaks', {uid:breakShift.uid, entries}, 'Breaks saved.', 'breakError')) el('breakDialog').close();
+}
+el('resetBreak').onclick = () => saveBreaks(null);
+el('breakForm').onsubmit = event => {
+  event.preventDefault();
+  const entries = Array.from(el('breakRows').children, row => ({
+    after:Number(row.querySelector('[name=after]').value),
+    minutes:Number(row.querySelector('[name=minutes]').value),
+    paid:row.querySelector('[name=paid]').value === 'true'
+  }));
+  saveBreaks(entries);
+};
+
+async function refresh() {
+  if (busy) return;
+  const version = requestVersion;
+  try {
+    const res = await fetch('/status');
+    if (!res.ok) throw Error('Shift Sync is unavailable.');
+    const result = await res.json();
+    if (busy || version !== requestVersion) return;
+    render(result);
+    if (!setupOpen) el('dashboard').hidden = false;
+  } catch (error) {
+    el('dashboard').hidden = false;
+    message(error.message, true);
+  }
+}
+refresh();
+setInterval(() => {
+  refresh();
+  if (!window.shiftSyncInstalled && rosterReady && current && !current.feed_saved && Date.now() >= nextPull) pullRoster();
+}, 10000);
