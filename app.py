@@ -624,7 +624,8 @@ def status():
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
-                workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
+                workbook=workbook_path().name, workbook_ready=workbook_path().is_file(),
+                holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
@@ -692,6 +693,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(dict(successes=history['successes'], results=history['results'],
                            interval=settings['interval'], feed=bool(settings['feed']),
                            roster_page=settings['roster_page'], portal=settings['url'], alerts=settings['alerts'],
+                           workbook_path=str(workbook_path()),
                            myjob_sign_in=history.get('myjob_sign_in', False),
                            changes=[{'id': alert['id'], 'kind': alert['kind']}
                                     for alert in roster_state['alerts'] if not alert['read']]))
@@ -747,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores')}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores', 'tracker_file')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])
@@ -815,6 +817,8 @@ class Handler(BaseHTTPRequestHandler):
                                                        for alert in roster_state['alerts']]})
             elif self.path == '/roster-error':
                 record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
+            elif self.path == '/setup-workbook':
+                setup_workbook(payload.get('choice'))
             elif self.path == '/check-updates':
                 start_update_check()
             elif self.path == '/update-token':
