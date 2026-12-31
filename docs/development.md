@@ -58,7 +58,7 @@ with the Shift Sync release key. This key is stored outside Git and protected
 by the Windows user's DPAPI. The application pins only its public key.
 
 ```powershell
-python release_trust.py 'C:\path	oelease-key.dpapi' --version v1.5.0 `
+python release_trust.py 'C:\path\to\release-key.dpapi' --version v1.5.0 `
   --output 'dist/ShiftSync-Release.json' 'dist/ShiftSync-Setup.exe' `
   'dist/ShiftSync-Update-v1.4.0-to-v1.5.0.zip'
 ```
