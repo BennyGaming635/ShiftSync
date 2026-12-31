@@ -512,7 +512,7 @@ def pull(*, manual=False):
 def worked_card(entry):
     if entry is None:
         return None
-    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(zone()).isoformat()
+    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(store_zone(settings, entry['shift']['location'])).isoformat()
                 for key in ('begin', 'end')}, 'breaks': entry['breaks']}
 
 
@@ -534,7 +534,7 @@ def status():
             display_shifts[uid] = {**entry['shift'], 'retired': True}
     for item in sorted(display_shifts.values(), key=lambda entry: entry['begin']):
         breaks, label = shift_breaks(item, settings, roster_state['overrides'])
-        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(zone()).isoformat()
+        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(store_zone(settings, item['location'])).isoformat()
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
                       'combo': combos.get(item['uid'], ''),
@@ -557,7 +557,7 @@ def set_worked(uid, payload):
     if payload is None:
         entries.pop(uid, None)
     else:
-        entries[uid] = worked_entry(item, payload, zone())
+        entries[uid] = worked_entry(item, payload, store_zone(settings, item['location']))
     worked_roster(shifts, entries, roster_state['overrides'])
     save_roster({**roster_state, 'worked': entries})
 
