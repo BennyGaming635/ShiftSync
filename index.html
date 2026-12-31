@@ -10,9 +10,10 @@
 main{max-width:1080px;margin:auto;padding:28px 20px 52px}.top,.section-head,.actions,.dialog-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top,.section-head,.dialog-foot{justify-content:space-between}.top{margin-bottom:16px}.top p{margin-top:4px}.tabs{display:flex;gap:4px;padding:4px;background:#e1e9f4;border-radius:10px;width:max-content;margin-bottom:16px}.tabs button{border:0;background:transparent}.tabs button[aria-current]{background:var(--paper);box-shadow:0 1px 2px #17223419}.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:.8rem;background:var(--blue);color:#244775}.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:12px}.card h2{margin-bottom:4px}.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}.track{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.table{overflow:auto;margin-top:10px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}th{font-size:.82rem;font-weight:600;color:var(--muted)}tbody tr:last-child td{border:0}.next{margin-top:8px;font-weight:600;color:var(--ink)}.message{min-height:24px;margin:3px 0 10px;overflow-wrap:anywhere}.error{color:#a62a2a}.list-item{padding:9px 0;border-bottom:1px solid var(--line)}.list-item:last-child{border:0}.list-item strong{margin-right:6px}.successes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 button,.button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;text-decoration:none;cursor:pointer;display:inline-block}button.primary{background:var(--accent);border-color:var(--accent);color:white}button:disabled{opacity:.55;cursor:default}a{color:var(--accent)}:focus-visible{outline:3px solid #557eb6;outline-offset:3px}label{display:block;font-weight:600;margin:10px 0;font-size:.9rem}input:not([type=checkbox]),textarea,select{display:block;width:100%;border:1px solid #b7c6da;padding:7px 9px;border-radius:7px;margin-top:4px;color:var(--ink);background:#fff;font:inherit}textarea{min-height:90px}input[type=checkbox]{accent-color:var(--accent)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 dialog{width:min(620px,calc(100% - 30px));max-height:calc(100% - 30px);overflow:auto;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 12px 36px #17223425}dialog::backdrop{background:#192f4f66}.dialog-foot{margin-top:16px}.break-row{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end}.break-row button{margin-bottom:10px}.options{margin:10px 0}.options summary{cursor:pointer;font-weight:600}
-.setup{max-width:580px;margin:5vh auto;background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:0 12px 38px #293b5314;overflow:hidden}.setup-body{min-height:350px;padding:34px 40px 22px}.setup header{text-align:center}.setup h1{margin:12px 0 6px}.setup .content{margin:25px 0 12px}.setup-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 28px;background:#f7f9fc;border-top:1px solid var(--line)}.step-icon{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;margin:auto;background:var(--blue);color:var(--accent);font-size:25px;font-weight:700}.steps{display:flex;gap:5px}.steps i{width:7px;height:7px;border-radius:50%;background:#c9d4e2}.steps i.active{background:var(--accent)}.setup-status{text-align:center;min-height:22px}.setup .actions{justify-content:center}.back{min-width:76px}
-@media(max-width:650px){.cards,.successes{grid-template-columns:1fr}.setup-body{padding:24px}.break-row{grid-template-columns:1fr 1fr}.top{align-items:flex-start}}
-main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center;padding:20px}.setup{width:100%;margin:0}.setup h1:focus{outline:none}
+main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center;padding:20px;max-width:none;background:radial-gradient(ellipse at 18% 12%,#c7dffd,transparent 64%),radial-gradient(ellipse at 88% 86%,#d8d5fc,transparent 60%),#edf4fc}
+.setup{width:min(880px,100%);display:grid;grid-template-columns:235px minmax(0,1fr);background:#fff;border:1px solid #ffffffb0;border-radius:25px;box-shadow:0 28px 76px #1b346b30;overflow:hidden}
+.setup-rail{grid-row:span 2;display:flex;flex-direction:column;gap:42px;padding:30px 22px;background:linear-gradient(155deg,#172e5a,#273f82 65%,#4a4c9c);color:#fff}.setup-brand{display:flex;align-items:center;gap:10px;font-weight:700}.setup-brand img{width:32px;height:32px}.setup-progress{list-style:none;margin:0;padding:0;display:grid;gap:4px}.setup-progress li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;color:#dce5fb;font-size:.9rem}.setup-progress [aria-current]{background:#ffffff24;color:#fff;font-weight:700}.setup-progress li span{width:1.35rem;text-align:center}.setup-body{min-height:410px;padding:35px 42px 16px}.setup h1{margin:12px 0 6px;font-size:clamp(1.65rem,4vw,2.2rem);letter-spacing:-.045em}.setup h1:focus{outline:none}.setup .content{margin:24px 0 10px}.setup-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 30px;background:#f7f9fd;border-top:1px solid var(--line)}.setup-foot button{min-width:86px}.step-icon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(150deg,#d8ecff,#e6e2ff);color:#263d84;font-size:24px;font-weight:700}.setup-status{min-height:22px;margin:10px 0}.setup .actions{margin:10px 0}.setup-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px}.setup-choice label{display:flex;align-items:center;gap:8px;margin:0;padding:14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.setup-choice label:has(input:checked){border-color:var(--accent);background:var(--blue)}.setup-choice input[type=radio]{width:auto;margin:0;accent-color:var(--accent)}.setup-review{display:grid;grid-template-columns:max-content 1fr;gap:10px 18px;margin:0;padding:16px;background:#f2f6fc;border-radius:12px}.setup-review dd{margin:0}
+@media(max-width:650px){.cards,.successes{grid-template-columns:1fr}.setup{grid-template-columns:1fr}.setup-rail{grid-row:auto;padding:12px 20px}.setup-progress{display:none}.setup-body{min-height:0;padding:24px}.setup-foot{padding:12px 20px}.break-row{grid-template-columns:1fr 1fr}.top{align-items:flex-start}}
 .shift-details{margin-top:4px;white-space:pre-wrap;color:var(--muted);font-size:.85rem;max-width:34ch}.shift-details summary{cursor:pointer}.shift-meta{display:block;margin-top:4px;font-size:.8rem;color:var(--accent)}
 .year-filter{margin:0;display:flex;align-items:center;gap:8px}.year-filter select{width:auto;margin:0}.holiday-area-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.holiday-area-list button{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
 </style>
@@ -21,34 +22,45 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 <body>
 <main>
 <section id="setup" class="setup" hidden>
+  <aside class="setup-rail"><div class="setup-brand">Shift Sync Assistant</div><ol id="setupProgress" class="setup-progress" aria-label="Setup steps"></ol></aside>
   <div class="setup-body">
     <header><span id="setupIcon" class="step-icon" aria-hidden="true"></span><h1 id="setupTitle" tabindex="-1"></h1><p id="setupSummary"></p></header>
     <div id="setupContent" class="content">
       <div data-step="0"><p>Set up your roster source, break rules and the destinations you want to keep in sync. You can change these later in Settings.</p></div>
       <div data-step="1" hidden>
+        <div class="setup-choice" role="group" aria-label="Country">
+          <label><input type="radio" name="setupCountry" value="AU"> Australia</label>
+          <label><input type="radio" name="setupCountry" value="NZ"> New Zealand</label>
+        </div>
+        <p class="setup-status">Your country sets the MyJob portal, pay currency, and available holiday rules.</p>
+      </div>
+      <div data-step="2" hidden>
         <div class="actions"><button id="setupPortal" type="button">Open MyJob</button></div>
         <p class="setup-status" id="setupRoster">Sign in, go to My Roster, and choose Use this roster.</p>
       </div>
-      <div data-step="2" hidden>
-        <div class="fields"><label>Default meal break (minutes) <input id="setupMeal" type="number" min="30" max="60" required></label>
-        <label>Shifts of 9 hours or more <select id="setupLong"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label></div>
-        <p>Shift Sync applies your break table to each shift. Edit the break times on a shift when the roster specifies something different.</p>
-      </div>
       <div data-step="3" hidden>
+        <div id="setupAuBreaks"><div class="fields"><label>Default meal break (minutes) <input id="setupMeal" type="number" min="30" max="60" required></label>
+        <label>Shifts of 9 hours or more <select id="setupLong"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label></div>
+        <p>Shift Sync applies your break table to each shift. Edit the break times on a shift when the roster specifies something different.</p></div>
+        <div id="setupNzBreaks" hidden><p>Shift Sync estimates paid rests and unpaid meals using New Zealand’s break thresholds. You can edit break times on an individual shift.</p>
+        <label>Weekend public holidays <select id="setupNzObservation"><option value="observed">Use observed weekday</option><option value="actual">Use actual weekend date</option></select></label></div>
+      </div>
+      <div data-step="4" hidden>
         <p id="setupWorkbookStatus" role="status"></p>
         <div class="actions"><button id="setupExistingWorkbook" type="button">Use existing workbook</button><button id="setupSimpleWorkbook" type="button">Create simple workbook</button><button id="setupOpenWorkbook" type="button">Open in Excel</button></div>
         <p>Create a blank two-sheet tracker in Downloads. Enter your rates on its Rates tab, then use Shift Sync to fill the Weekly pay tab.</p>
       </div>
-      <div data-step="4" hidden>
+      <div data-step="5" hidden>
         <div class="actions"><button id="setupApple" type="button">Connect Apple Calendar</button></div>
         <p id="setupCalendar" class="setup-status"></p>
         <label><input id="setupAutoCalendar" type="checkbox"> Sync Apple Calendar automatically</label>
         <label><input id="setupAutoExcel" type="checkbox"> Update the Excel tracker automatically</label>
       </div>
+      <div data-step="6" hidden><dl class="setup-review" id="setupReview"></dl></div>
     </div>
     <p id="setupMessage" class="message" role="status"></p>
   </div>
-  <footer class="setup-foot"><button id="setupBack" class="back">Back</button><div id="steps" class="steps" aria-label="Setup progress"></div><button id="setupNext" class="primary">Continue</button></footer>
+  <footer class="setup-foot"><button id="setupBack" class="back">Back</button><small id="setupStepCount"></small><button id="setupNext" class="primary">Continue</button></footer>
 </section>
 
 <div id="dashboard" hidden>
@@ -132,11 +144,12 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <div id="holidayAreaList" class="holiday-area-list"></div>
       <p id="holidayAreaError" class="error" role="status"></p>
     </details>
+    <label id="nzObservationOption" hidden>Weekend public holidays <select name="nz_observation"><option value="observed">Use observed weekday</option><option value="actual">Use actual weekend date</option></select></label>
     <label>Extra public holidays <textarea name="holiday" placeholder="YYYY-MM-DD or YYYY-MM-DD 19:00-24:00"></textarea></label>
     <label><input type="checkbox" name="alerts"> Show Windows alerts for roster changes</label>
     <label><input type="checkbox" name="combo_reminders"> Remind me before the first segment of a combo shift</label>
     <label>Combo reminder lead time (minutes) <input name="combo_lead" type="number" min="5" max="240" required></label>
-    <label><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>
+    <label id="holidayRefreshOption"><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>
     <label id="startupOption" hidden><input type="checkbox" id="startWithWindows"> Start Shift Sync with Windows</label>
     <label><input type="checkbox" name="calendar"> Sync Apple Calendar automatically</label>
     <label><input type="checkbox" name="excel"> Update the Excel tracker automatically</label>
@@ -154,7 +167,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <p id="updateError" class="error" role="status"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button><button id="switchTracker" type="button">Set up Excel</button></div>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
   </form>
 </dialog>
 
