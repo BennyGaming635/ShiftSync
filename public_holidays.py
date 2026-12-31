@@ -17,9 +17,11 @@ JURISDICTIONS = {
     'NI': ('Norfolk Island', 'Pacific/Norfolk'),
     'CX': ('Christmas Island', 'Indian/Christmas'),
     'CC': ('Cocos (Keeling) Islands', 'Indian/Cocos'),
+    'NZ': ('New Zealand', 'Pacific/Auckland'),
 }
 
 BUNDLED = json.loads(Path(__file__).with_name('australian_holidays.json').read_text('utf-8'))
+BUNDLED += json.loads(Path(__file__).with_name('new_zealand_holidays.json').read_text('utf-8'))
 CATALOG = []
 YEARS = []
 AREAS = {}
@@ -77,7 +79,9 @@ def custom_holidays(value):
 def active_holidays(settings):
     code = settings.get('jurisdiction', 'SA')
     selected = set(settings.get('holiday_areas', []))
-    statewide = [item for item in CATALOG if item['jurisdiction'] == code and 'area' not in item]
+    observation = settings.get('nz_observation', 'observed')
+    statewide = [item for item in CATALOG if item['jurisdiction'] == code and 'area' not in item and
+                 item.get('observation', observation) == observation]
     regional = [item for item in CATALOG if item['jurisdiction'] == code and item.get('area') in selected]
     replaced = {item['replaces'] for item in regional if 'replaces' in item}
     active = [item for item in statewide if item['date'] not in replaced] + regional

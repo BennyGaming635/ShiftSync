@@ -2,6 +2,7 @@ import path from 'node:path';
 import { Workbook, SpreadsheetFile, FileBlob } from '@oai/artifact-tool';
 
 const output = path.resolve(process.argv[2] ?? 'weekly-pay.xlsx');
+const currency = process.argv[3] === 'NZD' ? 'NZD' : 'AUD';
 const workbook = Workbook.create({defaultFont: 'Helvetica Neue'});
 const weekly = workbook.worksheets.add('Weekly pay');
 const rates = workbook.worksheets.add('Rates');
@@ -41,7 +42,7 @@ function frame(sheet, heading, last, instructions, headers) {
   range.format.columnWidth = 13;
 }
 
-frame(weekly, 'Shift Sync pay tracker', 'V', 'Enter your rates on the Rates tab before relying on an estimate. All amounts are AUD.', weekHeaders);
+frame(weekly, 'Shift Sync pay tracker', 'V', 'Enter your rates on the Rates tab before relying on an estimate. All amounts are ' + currency + '.', weekHeaders);
 frame(rates, 'Your hourly rates', 'O', 'Enter your full hourly rate for each category. Include any loading that already applies to the rate.', rateHeaders);
 weekly.freezePanes.freezeRows(7);
 weekly.getRange('V:V').format.columnWidth = 26;
