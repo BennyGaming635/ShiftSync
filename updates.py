@@ -4,7 +4,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 REPOSITORY = 'BennyGaming635/ShiftSync'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
