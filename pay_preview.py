@@ -24,3 +24,23 @@ def sheet_paths(book):
     properties = manifest.find(MAIN + 'workbookPr')
     date1904 = properties is not None and properties.get('date1904') in ('true', '1')
     return names, datetime(1904, 1, 1) if date1904 else datetime(1899, 12, 30)
+
+
+def numeric_rows(book, name):
+    path = PurePosixPath(name)
+    if path.parts[:2] != ('xl', 'worksheets'):
+        raise ValueError('Unsupported pay workbook layout.')
+    if book.getinfo(name).file_size > 12 * 1024 * 1024:
+        raise ValueError('Pay workbook sheet is too large to preview.')
+    root = ElementTree.fromstring(book.read(name))
+    for row in root.findall(f'.//{MAIN}row'):
+        values = {}
+        for cell in row.findall(MAIN + 'c'):
+            value = cell.findtext(MAIN + 'v')
+            if value is None or cell.get('t') not in (None, 'n'):
+                continue
+            number = Decimal(value)
+            if number.is_finite():
+                values[cell.get('r', '').rstrip('0123456789')] = number
+        if values:
+            yield values
