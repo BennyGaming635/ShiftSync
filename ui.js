@@ -5,7 +5,7 @@ const put = (id, value) => { el(id).textContent = value; };
 const desktop = window.chrome?.webview;
 const form = el('settingsForm');
 const destinations = {roster:'MyJob roster', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
-const views = ['roster','pay','activity'];
+const views = ['roster','punch','pay','activity'];
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
 const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11, 16);
 const at = value => value ? dateFormat.format(new Date(value)) : 'No successful sync yet';
@@ -172,7 +172,7 @@ function shiftDetails(shift) {
   if (shift.worked) {
     const actual = document.createElement('span');
     actual.className = 'shift-meta';
-    actual.textContent = 'Worked ' + shiftTime(shift.worked.begin) + ' – ' + shift.worked.end.slice(11,16);
+    actual.textContent = (shift.punch ? 'MyJob punch ' : 'Worked ') + shiftTime(shift.worked.begin) + ' – ' + shift.worked.end.slice(11,16);
     content.append(actual);
   }
   return content;
@@ -192,6 +192,11 @@ function render(data) {
   const next = data.shifts.find(shift => Date.parse(shift.end) > Date.now());
   put('nextShift', next ? 'Next shift ' + shiftTime(next.begin) : 'No upcoming shifts');
   put('rosterStatus', data.results.roster || 'Connect MyJob to load your shifts.');
+  put('punchStatus', data.results.punches || 'Import your clock-in and clock-out times from MyJob.');
+  put('punchReview', data.punch_review.length ? 'Review these unmatched punches against your roster before exporting pay.' :
+      (data.punches ? data.punches + ' complete punches saved. Manual edits take priority.' : ''));
+  el('punchTable').hidden = !data.punch_review.length;
+  makeRows('punchTable', data.punch_review.map(p => [p.location, shiftTime(p.begin), shiftTime(p.end)]));
   el('myjobSignIn').hidden = !data.myjob_sign_in;
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
   put('excelStatus', data.workbook + ' in Downloads' + (data.results.excel ? ' · ' + data.results.excel : ''));
@@ -424,6 +429,10 @@ function openPortal() {
 el('portal').onclick = openPortal;
 el('reopenMyJob').onclick = openPortal;
 el('setupPortal').onclick = openPortal;
+el('openPunches').onclick = () => {
+  if (!desktop) {message('Open the installed Windows app to read MyJob punches.', true); return;}
+  desktop.postMessage({action:'show-punches', url:current.settings.url});
+};
 function pullRoster() {
   if (busy || pulling || !current) return;
   if (current.feed_saved) {
@@ -439,6 +448,12 @@ function pullRoster() {
 }
 el('pull').onclick = pullRoster;
 desktop?.addEventListener('message', async ({data}) => {
+  if (data.punches_synced) {await refresh(); message('MyJob time punches synced.'); return;}
+  if (data.punches) {
+    if (await post('desktop-punches', data.punches, 'MyJob time punches synced.'))
+      desktop.postMessage({action:'accepted'});
+    return;
+  }
   if (typeof data.startup === 'boolean') {
     el('startupOption').hidden = false;
     el('startWithWindows').checked = data.startup;

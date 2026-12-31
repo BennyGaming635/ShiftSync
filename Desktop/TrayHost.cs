@@ -262,7 +262,7 @@ internal sealed partial class ShiftSyncWindow
                 if (manual) ShowDashboard();
                 return;
             }
-            if (!IsHttps(roster.Source?.AbsoluteUri))
+            if (!popup.Visible && roster.Source?.AbsoluteUri != page)
             {
                 await RefreshRoster(page);
                 await ReadRoster(false, background: !manual);
@@ -270,6 +270,12 @@ internal sealed partial class ShiftSyncWindow
             else if (!popup.Visible || manual)
             {
                 await ReadRoster(true, background: !manual);
+            }
+            var punchPage = info.GetProperty("punches_page").GetString();
+            if (!popup.Visible && IsPortal(punchPage) && !signInNeeded)
+            {
+                await RefreshRoster(punchPage);
+                await ReadPunches(background: true);
             }
         }
         catch (Exception)

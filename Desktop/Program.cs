@@ -47,10 +47,10 @@ internal sealed partial class ShiftSyncWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8, 4, 8, 4) };
         var close = new Button { Text = "Close", AutoSize = true };
-        var sync = new Button { Text = "Use this roster", AutoSize = true };
+        var sync = new Button { Text = "Import this page", AutoSize = true };
         var address = new Label { AutoSize = true, Padding = new Padding(12, 6, 0, 0) };
         close.Click += (_, _) => HidePopup();
-        sync.Click += async (_, _) => await ReadRoster(false);
+        sync.Click += async (_, _) => await ReadMyJobPage();
         bar.Controls.AddRange(new Control[] { close, sync, address });
         popup.Controls.Add(roster);
         popup.Controls.Add(bar);
@@ -158,7 +158,11 @@ internal sealed partial class ShiftSyncWindow : Form
                 OpenRosterPopup(url);
                 break;
             case "pull":
-                await ReadRoster(true);
+                if (installed) await RefreshSavedRoster();
+                else await ReadRoster(true);
+                break;
+            case "show-punches":
+                await OpenPunches(root.GetProperty("url").GetString());
                 break;
             case "startup":
                 if (installed)
@@ -260,6 +264,91 @@ internal sealed partial class ShiftSyncWindow : Form
         {
             reading = false;
         }
+    }
+
+    private const string PunchScript = """
+        (() => {
+          if (!/^\s*My Time Punches\s*$/im.test(document.body?.innerText || '')) return null;
+          const table = [...document.querySelectorAll('table')].find(t =>
+            [...(t.rows[0]?.cells || [])].map(c => c.innerText.trim().toLowerCase()).join('|') === 'day|rostered|actual');
+          if (!table) return null;
+          const dates = [...new Set([...document.querySelectorAll('input')].filter(i => i.getClientRects().length)
+            .map(i => i.value.trim()).filter(s => /^\d{2}\/\d{2}\/\d{4}$/.test(s)))];
+          if (dates.length !== 1) return null;
+          return {week: dates[0], rows: [...table.rows].slice(1)
+            .map(row => [...row.cells].map(c => c.innerText.trim())).filter(c => c.length === 3)};
+        })()
+        """;
+
+    private async Task ReadMyJobPage()
+    {
+        if (!IsPortal(roster.Source?.AbsoluteUri))
+        {
+            await RosterNeedsAttention("Sign in and open My Roster or My Time Punches.", false, IsSignIn(roster.Source));
+            return;
+        }
+        var isPunchPage = await roster.ExecuteScriptAsync(
+            """/^\s*My Time Punches\s*$/im.test(document.body?.innerText || '')""");
+        if (isPunchPage == "true") await ReadPunches();
+        else await ReadRoster(false);
+    }
+
+    private async Task ReadPunches(bool background = false)
+    {
+        if (reading || !IsPortal(roster.Source?.AbsoluteUri))
+            return;
+        reading = true;
+        try
+        {
+            var result = JsonSerializer.Deserialize<JsonElement>(await roster.ExecuteScriptAsync(PunchScript));
+            if (result.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException("Open My Time Punches and wait for the selected week to load.");
+            var payload = new { week = result.GetProperty("week").GetString(),
+                rows = result.GetProperty("rows").Clone(), url = roster.Source!.AbsoluteUri };
+            if (installed)
+            {
+                await EngineRequest("native/punches", payload);
+                if (!background) HidePopup();
+                Send(new { punches_synced = true });
+            }
+            else
+                Send(new { punches = payload });
+        }
+        catch (Exception error)
+        {
+            if (!background) Send(new { error = error.Message });
+        }
+        finally { reading = false; }
+    }
+
+    private async Task OpenPunches(string? portal)
+    {
+        OpenRosterPopup(portal);
+        if (!installed) return;
+        try
+        {
+            var info = await EngineRequest("native/status");
+            var page = info.GetProperty("punches_page").GetString();
+            if (IsPortal(page) && !IsSignIn(roster.Source))
+                roster.Source = new Uri(page!);
+        }
+        catch { }
+    }
+
+    private async Task RefreshSavedRoster()
+    {
+        try
+        {
+            var info = await EngineRequest("native/status");
+            var page = info.GetProperty("roster_page").GetString();
+            if (IsPortal(page) && !IsSignIn(roster.Source) && roster.Source?.AbsoluteUri != page)
+            {
+                await RefreshRoster(page);
+                await ReadRoster(false);
+            }
+            else await ReadRoster(true);
+        }
+        catch { Send(new { error = "MyJob could not refresh. Open the pop-up and check your sign-in." }); }
     }
 
     private async Task RefreshRoster(string? page = null)
