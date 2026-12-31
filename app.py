@@ -1,4 +1,5 @@
 import csv
+from collections import Counter
 import hashlib
 import hmac
 import secrets
@@ -449,13 +450,14 @@ def setup_workbook(choice):
     settings.update(updated)
 
 
-def write_excel():
+def write_excel(*, preview=False, expected=None):
     from excel_sync import write_weekly_pay
 
     weeks = pay_weeks()
     if not weeks:
         raise ValueError('Load your roster first.')
-    return write_weekly_pay(workbook_path(), {week: entry['inputs'] for week, entry in weeks.items()})
+    return write_weekly_pay(workbook_path(), {week: entry['inputs'] for week, entry in weeks.items()},
+                            preview=preview, expected=expected)
 
 
 def same_event(first, second, *, include_notes=True):
@@ -465,7 +467,7 @@ def same_event(first, second, *, include_notes=True):
     return all(first.get(key) == second.get(key) for key in keys)
 
 
-def push_calendar(credentials=None, *, check_only=False):
+def push_calendar(credentials=None, *, check_only=False, preview=False, expected=None):
     try:
         from icloud import icloud_calendar
     except ImportError:
@@ -479,43 +481,70 @@ def push_calendar(credentials=None, *, check_only=False):
         if check_only:
             return 'Apple Calendar connected. The sign-in is saved on this PC.'
         existing = {str(event.icalendar_component.get('UID')): event for event in cal.events()}
-        added = updated = removed = skipped = 0
+        plan, changes = [], []
         combos = combo_notes(shifts, zone())
+
+        def add(action, item, detail, event=None, payload=None):
+            tz = store_zone(settings, item['location'])
+            local = datetime.fromisoformat(item['begin']).astimezone(tz)
+            fingerprint = hashlib.sha256()
+            if event:
+                fingerprint.update(event.icalendar_component.to_ical())
+            if payload:
+                proposed = Calendar.from_ical(payload).walk('VEVENT')[0]
+                del proposed['DTSTAMP']
+                fingerprint.update(proposed.to_ical())
+            plan.append(dict(action=action, item=item['location'] or item['title'],
+                             detail=f'{local:%d %b %H:%M} · {detail}', uid=item['uid'],
+                             revision=fingerprint.hexdigest()))
+            changes.append((action, event, payload))
+
         for item in shifts:
             current = existing.get(item['uid'])
             new = calendar_data([item], combos)
             if current:
-                current_component = current.icalendar_component
+                component = current.icalendar_component
                 new_component = new.walk('VEVENT')[0]
-                marker = str(current_component.get('X-SHIFT-SYNC-MANAGED', ''))
-                if marker and marker != roster_state['owner']:
-                    skipped += 1
+                marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
+                legacy = 'synced by ShiftSync' in str(component.get('DESCRIPTION', '')).splitlines()
+                if marker != roster_state['owner'] and (marker or not legacy):
+                    add('Skip', item, 'Calendar event ownership could not be confirmed', current)
                     continue
-                if same_event(current_component, new_component) and marker:
+                if same_event(component, new_component) and marker:
                     continue
-                if 'SEQUENCE' in current_component:
-                    new_component.add('sequence', current_component['SEQUENCE'])
-                current.data = new.to_ical().decode()
-                current.save(no_create=True)
-                updated += 1
+                if 'SEQUENCE' in component:
+                    new_component.add('sequence', component['SEQUENCE'])
+                add('Update', item, 'Replace roster time or details', current, new.to_ical().decode())
             else:
-                cal.save_event(new.to_ical().decode(), no_overwrite=True)
-                added += 1
+                add('Add', item, 'Create calendar event', payload=new.to_ical().decode())
         for uid, item in roster_state['cancelled'].items():
             current = existing.get(uid)
             if current is None:
                 continue
             component = current.icalendar_component
             marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
-            expected = calendar_data([item]).walk('VEVENT')[0]
-            if marker != roster_state['owner'] and (marker or not same_event(component, expected, include_notes=False)):
-                skipped += 1
+            previous = calendar_data([item]).walk('VEVENT')[0]
+            if marker != roster_state['owner'] and (marker or not same_event(component, previous, include_notes=False)):
+                add('Skip', item, 'Calendar event ownership could not be confirmed', current)
                 continue
-            current.delete()
-            removed += 1
-    summary = f'{added} added, {updated} updated, {removed} removed.'
-    if skipped:
-        summary += f' {skipped} events skipped because ownership could not be confirmed.'
+            add('Remove', item, 'Remove cancelled shift', current)
+
+        if preview:
+            return plan
+        if expected is not None and expected != plan:
+            raise ValueError('The calendar or roster changed. Preview the sync again.')
+        for action, event, payload in changes:
+            if action == 'Update':
+                event.data = payload
+                event.save(no_create=True)
+            elif action == 'Add':
+                cal.save_event(payload, no_overwrite=True)
+            elif action == 'Remove':
+                event.delete()
+    counts = Counter(row['action'] for row in plan)
+    summary = f"{counts['Add']} added, {counts['Update']} updated, {counts['Remove']} removed."
+    if counts['Skip']:
+        summary += f" {counts['Skip']} events skipped because ownership could not be confirmed."
     return summary
 
 
@@ -1016,8 +1045,15 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/import':
                 run_destination('roster', lambda: import_roster(payload['data']), raise_on_failure=True)
                 update_outputs()
+            elif self.path == '/sync-preview':
+                destination = payload.get('destination')
+                operation = {'calendar': push_calendar, 'excel': write_excel}.get(destination)
+                if operation is None:
+                    raise ValueError('Choose Calendar or Excel.')
+                self.json({'plan': operation(preview=True)})
+                return
             elif self.path == '/excel':
-                run_destination('excel', write_excel, raise_on_failure=True)
+                run_destination('excel', lambda: write_excel(expected=payload.get('plan')), raise_on_failure=True)
             elif self.path == '/apple':
                 email = payload.get('email', '').strip()
                 password = payload.get('password', '').strip()
@@ -1034,7 +1070,7 @@ class Handler(BaseHTTPRequestHandler):
                 apple_path.unlink(missing_ok=True)
                 apple = None
             elif self.path == '/calendar':
-                run_destination('calendar', push_calendar, raise_on_failure=True)
+                run_destination('calendar', lambda: push_calendar(expected=payload.get('plan')), raise_on_failure=True)
             elif self.path == '/store':
                 save_store(payload['name'], payload.get('profile'))
             elif self.path == '/close-pay-week':
