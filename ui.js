@@ -499,6 +499,40 @@ el('breakForm').onsubmit = event => {
   saveBreaks(entries);
 };
 
+function fillPayslip(form, week) {
+  const actual = current.reconciliation?.[week]?.actual;
+  for (const key of Object.keys(payslipLabels)) {
+    const value = actual?.[key];
+    form.elements[key].value = value == null ? '' : (value / 100).toFixed(2);
+  }
+  form.elements.paid_on.value = actual?.paid_on || '';
+  el('removePayslip').hidden = !actual;
+}
+el('openPayslip').onclick = () => {
+  const form = el('payslipForm');
+  form.elements.week.value = el('amountWeek').value;
+  fillPayslip(form, form.elements.week.value);
+  put('payslipError','');
+  el('payslipDialog').showModal();
+};
+el('payslipForm').elements.week.onchange = event => fillPayslip(el('payslipForm'), event.currentTarget.value);
+async function savePayslip(week, actual) {
+  if (await post('payslip', {week, actual}, actual ? 'Payslip saved.' : 'Payslip cleared.', 'payslipError')) {
+    el('amountWeek').value = week;
+    renderAmounts();
+    el('payslipDialog').close();
+  }
+}
+el('payslipForm').onsubmit = event => {
+  event.preventDefault();
+  const {week, ...actual} = Object.fromEntries(new FormData(event.currentTarget));
+  savePayslip(week, actual);
+};
+el('removePayslip').onclick = () => {
+  if (window.confirm('Clear this locally saved payslip?'))
+    savePayslip(el('payslipForm').elements.week.value, null);
+};
+
 function storeOptions(selected = []) {
   const form = el('storeForm');
   const areas = current.holiday_regions[form.elements.jurisdiction.value] || [];
