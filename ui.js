@@ -11,7 +11,7 @@ const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11
 const at = value => value ? dateFormat.format(new Date(value)) : 'No successful sync yet';
 const hours = value => value ? (value / 60).toFixed(2) : '–';
 let current, busy = false, pulling = false, rosterReady = false, nextPull = 0;
-let setupOpen = false, step = 0, breakShift;
+let setupOpen = false, step = 0, breakShift, workedShift;
 let requestVersion = 0;
 let holidayAreas = [];
 
@@ -108,6 +108,12 @@ function shiftDetails(shift) {
     details.append(summary, notes);
     content.append(details);
   }
+  if (shift.worked) {
+    const actual = document.createElement('span');
+    actual.className = 'shift-meta';
+    actual.textContent = 'Worked ' + shiftTime(shift.worked.begin) + ' – ' + shift.worked.end.slice(11,16);
+    content.append(actual);
+  }
   return content;
 }
 function render(data) {
@@ -141,7 +147,11 @@ function render(data) {
   makeRows('shiftTable', data.shifts.map(shift => {
     const edit = button('Edit', () => editBreak(shift));
     edit.setAttribute('aria-label', 'Edit breaks for ' + shiftTime(shift.begin));
-    return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), edit];
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    if (!shift.retired) actions.append(edit);
+    if (shift.worked || Date.parse(shift.begin) <= Date.now()) actions.append(button('Worked hours', () => editWorked(shift)));
+    return [shiftDetails(shift), shiftTime(shift.begin), shiftTime(shift.end), breakLabel(shift), actions];
   }));
   const weeks = Object.entries(data.weeks).reverse();
   el('payTable').hidden = !weeks.length;
@@ -398,7 +408,7 @@ el('importButton').onclick = async () => {
   }
 };
 
-function breakRow(entry) {
+function breakRow(entry, target = "breakRows", maximum = breakShift.duration) {
   const row = document.createElement('div');
   row.className = 'break-row';
   for (const [key, label, minimum] of [['after','Minutes after start',0],['minutes','Duration (minutes)',1]]) {
@@ -408,7 +418,7 @@ function breakRow(entry) {
     input.type = 'number';
     input.name = key;
     input.min = minimum;
-    input.max = breakShift.duration;
+    input.max = maximum;
     input.required = true;
     input.value = entry[key];
     wrapper.append(input);
@@ -422,7 +432,7 @@ function breakRow(entry) {
   choice.add(new Option('Paid', 'true', false, entry.paid));
   type.append(choice);
   row.append(type, button('Remove', () => row.remove()));
-  el('breakRows').append(row);
+  el(target).append(row);
 }
 function editBreak(shift) {
   breakShift = shift;
@@ -447,6 +457,37 @@ el('breakForm').onsubmit = event => {
     paid:row.querySelector('[name=paid]').value === 'true'
   }));
   saveBreaks(entries);
+};
+
+function editWorked(shift) {
+  workedShift = shift;
+  const actual = shift.worked || shift;
+  const form = el('workedForm');
+  form.elements.begin.value = actual.begin.slice(0,16);
+  form.elements.end.value = actual.end.slice(0,16);
+  put('workedScheduled', 'Scheduled ' + shiftTime(shift.begin) + ' to ' + shiftTime(shift.end));
+  put('workedError', '');
+  el('workedBreakRows').replaceChildren();
+  for (const entry of actual.breaks || []) breakRow(entry, 'workedBreakRows', 1440);
+  el('resetWorked').hidden = !shift.worked;
+  el('workedDialog').showModal();
+}
+el('addWorkedBreak').onclick = () => {
+  if (el('workedBreakRows').children.length < 12) breakRow({after:'', minutes:'', paid:false}, 'workedBreakRows', 1440);
+};
+async function saveWorked(actual) {
+  if (await post('worked', {uid:workedShift.uid, actual}, 'Worked hours saved. Review them in Pay.', 'workedError')) el('workedDialog').close();
+}
+el('resetWorked').onclick = () => saveWorked(null);
+el('workedForm').onsubmit = event => {
+  event.preventDefault();
+  const time = event.currentTarget.elements;
+  const entries = Array.from(el('workedBreakRows').children, row => ({
+    after:Number(row.querySelector('[name=after]').value),
+    minutes:Number(row.querySelector('[name=minutes]').value),
+    paid:row.querySelector('[name=paid]').value === 'true'
+  }));
+  saveWorked({begin:time.begin.value, end:time.end.value, entries});
 };
 
 async function refresh() {
