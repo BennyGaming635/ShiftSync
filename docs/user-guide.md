@@ -8,11 +8,11 @@ If your account offers a shift-only calendar subscription URL, paste it into the
 
 ## MyJob time punches
 
-1. Open **Punches → Open time punches** in Shift Sync.
+1. Open **Review → Open time punches** in Shift Sync.
 2. In the MyJob pop-up, open **My Time Punches** and select the week.
 3. Select **Import this page**. Import another week the same way. Background refresh can revisit the saved page while the MyJob session is active.
 
-Matched punches supply clock-in, clock-out and recorded break duration to Pay and Excel. If MyJob supplies a break duration without its position, the estimate places the unpaid break in the middle of the worked interval. Use **Worked hours** to enter exact times. Manual edits take priority over imported punches. Review unmatched punches in the **Punches** tab. Apple Calendar continues to use the published roster.
+Matched punches supply clock-in, clock-out and recorded break duration to Pay and Excel. If MyJob supplies a break duration without its position, the estimate places the unpaid break in the middle of the worked interval. Use **Worked hours** to enter exact times. Manual edits take priority over imported punches. Review unmatched punches in the **Review** tab. Apple Calendar continues to use the published roster.
 
 ## New Zealand
 
@@ -54,7 +54,7 @@ Only paid time within an active holiday window is counted in the public-holiday 
 
 Close the Downloads workbook before writing. The app sends hours and shift counts to **Weekly pay**, and desktop Excel calculates the estimate using the workbook’s own rates. It updates blank weeks and weeks previously written by Shift Sync whose inputs still match its Notes marker. Manually edited and paid weeks are skipped. Weeks absent from the current roster keep their previous entries. The first successful update creates a backup beside the workbook.
 
-Use the preview before enabling automatic writes for Excel or Apple Calendar.
+Manual Calendar and Excel syncs show a preview before applying changes. If the plan changes before you confirm, refresh the preview. When a pay week ends, choose **Pay → Close pay week** to freeze its reviewed hours, workbook estimate, and any payslip entered in Shift Sync.
 
 
 ### Worked shifts
@@ -62,7 +62,7 @@ Use the preview before enabling automatic writes for Excel or Apple Calendar.
 Use **Worked hours** on a past shift to enter the actual start, finish and paid or unpaid breaks. The Pay preview and Excel export use those edits. Apple Calendar and roster reminders continue to use the scheduled shift. Use **Clear worked edit** to clear a worked entry. Existing workbook weeks marked paid or manually maintained retain their protections.
 
 
-Use **Store** beside a roster row to save its street address, time zone and regional holiday selections. Calendar locations use the saved address. Pay uses the store’s holiday windows when a jurisdiction is selected. Refresh the roster after changing a time zone so scheduled times are read again in that zone.
+Use **Settings → Store settings** to save its street address, time zone and regional holiday selections. Calendar locations use the saved address. Pay uses the store’s holiday windows when a jurisdiction is selected. Refresh the roster after changing a time zone so scheduled times are read again in that zone.
 
 
 **Pay → Dollar breakdown** uses saved hourly rates for the relevant week, along with the workbook’s allowances and deductions. It shows category amounts and estimated gross and net pay before writing to Excel. Save rate changes in Excel before viewing the preview. Overtime rates remain available in the workbook for manual adjustments.
@@ -78,3 +78,10 @@ When a scheduled MyJob fetch reaches a sign-in page, Shift Sync pauses that sour
 
 
 During setup, choose **Create simple workbook** to save a new tracker in Downloads. It has **Weekly pay** and **Rates** tabs. Enter your hourly rates in the Rates tab, then use Pay to preview and write the weekly hours. You can select the original workbook again in **Settings → Set up Excel**. Existing files are preserved. The simple template has weekly rows through 2030.
+
+
+## Encrypted backups
+
+In **Settings → Backup and restore**, enter a passphrase of at least 12 characters and download the backup. It contains both country profiles, work records, settings, and pay snapshots. Keep the passphrase separately. The app cannot recover it.
+
+To restore, choose the backup file, enter its passphrase, and confirm replacement. The process pauses automatic Calendar and Excel writes. Apple sign-in, MyJob session cookies, private feed URLs, and Excel workbook files are excluded from the archive.

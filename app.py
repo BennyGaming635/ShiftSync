@@ -866,7 +866,7 @@ def status():
         weeks = pay_weeks()
         pay_error = ''
     except ValueError as error:
-        weeks = {}
+        weeks = {week: row['hours'] for week, row in roster_state.get('closed_pay_weeks', {}).items()}
         pay_error = str(error)
     public = {key: value for key, value in settings.items() if key not in ('roster_page', 'punches_page', 'country_profiles')}
     public['feed'] = ''
@@ -1207,14 +1207,15 @@ if __name__ == '__main__':
         if existing.get('app') != 'Shift Sync' and (existing.get('workbook') != BOOK.name or 'feed_saved' not in existing):
             raise RuntimeError(f'Port {PORT} is in use by another app.')
         if '--desktop' in os.sys.argv:
-            subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
+            print('Shift Sync is already running. Use its existing window or close it before relaunching.')
         raise SystemExit(0)
     server.timeout = 2
     if not NATIVE_TOKEN:
         print(f'Shift Sync is running at {ORIGIN}/#session={SESSION_TOKEN}. Keep this window open.', flush=True)
     desktop = None
     if '--desktop' in os.sys.argv:
-        desktop = subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
+        desktop = subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')],
+                                   env=os.environ | {'SHIFTSYNC_SESSION_TOKEN': SESSION_TOKEN})
     last_holiday_success = history['successes'].get('holidays')
     if last_holiday_success:
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_holiday_success)).total_seconds()

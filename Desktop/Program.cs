@@ -34,6 +34,7 @@ internal sealed partial class ShiftSyncWindow : Form
 
     private ShiftSyncWindow(string[] args, EventWaitHandle foreground, EventWaitHandle quitSignal)
     {
+        dashboardSession = Environment.GetEnvironmentVariable("SHIFTSYNC_SESSION_TOKEN");
         var smokeTest = args.Contains("--smoke-test");
         installed = File.Exists(Path.Combine(AppContext.BaseDirectory, "engine", "ShiftSyncEngine.exe"));
         startHidden = installed && args.Contains("--background");

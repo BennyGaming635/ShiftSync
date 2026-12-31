@@ -4,7 +4,8 @@ param(
     [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build'),
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..'),
     [string]$PreviousPayload,
-    [string]$PreviousVersion
+    [string]$PreviousVersion,
+    [string]$SigningCertificateThumbprint
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,6 +66,12 @@ try {
     }
     & $compiler "/DPayloadPath=$payload" "/DBootstrapPath=$bootstrapper" "/O$output" /Qp "$PSScriptRoot/Installer.iss"
     Assert-BuildStep 'Installer compilation'
+    if ($SigningCertificateThumbprint) {
+        $cert = Get-Item -LiteralPath "Cert:/CurrentUser/My/$SigningCertificateThumbprint"
+        $signature = Set-AuthenticodeSignature -LiteralPath (Join-Path $output 'ShiftSync-Setup.exe') `
+            -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+        if ($signature.Status -ne 'Valid') { throw "Installer signature status: $($signature.Status)" }
+    }
 } finally {
     Pop-Location
 }
