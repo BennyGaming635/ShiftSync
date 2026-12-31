@@ -224,6 +224,13 @@ internal sealed partial class ShiftSyncWindow
             if ((!refreshRequested && DateTime.UtcNow < nextRosterCheck) || reading)
                 return;
             bool manual = refreshRequested;
+            if (info.GetProperty("myjob_sign_in").GetBoolean())
+            {
+                refreshRequested = false;
+                nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
+                if (manual) OpenRosterPopup(savedPortal);
+                return;
+            }
             refreshRequested = false;
             nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
             if (info.GetProperty("feed").GetBoolean())
@@ -259,6 +266,9 @@ internal sealed partial class ShiftSyncWindow
 
     private void UpdateTray(JsonElement info)
     {
+        savedPortal = info.GetProperty("portal").GetString();
+        signInNeeded = info.GetProperty("myjob_sign_in").GetBoolean();
+        myJobShortcut.Text = signInNeeded ? "Sign in to MyJob" : "Open MyJob";
         var destination = new Dictionary<string, string>
         {
             ["roster"] = "Roster", ["calendar"] = "Calendar", ["excel"] = "Excel", ["holidays"] = "Holidays"
