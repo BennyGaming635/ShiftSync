@@ -205,12 +205,14 @@ def parse_myjob(text):
     for first, final in periods:
         if first.weekday() != 0 or final != first + timedelta(days=6):
             verified = False
-    if verified and any(not any(first <= item_day(item, zone()) <= final for first, final in periods)
+    if verified and any(not any(first <= item_day(item, store_zone(settings, item['location'])) <= final
+                                for first, final in periods)
                         for item in records):
         raise ValueError('Some shift dates fall outside the published roster periods.')
     if verified:
         for (first, final), count in zip(periods, counts):
-            if sum(first <= item_day(item, zone()) <= final for item in records) != count:
+            if sum(first <= item_day(item, store_zone(settings, item['location'])) <= final
+                   for item in records) != count:
                 raise ValueError('A published roster week is incomplete. The previous roster is still available.')
     if not records and not verified:
         raise ValueError('No shifts were found on My Roster. The previous roster is still available.')
@@ -244,7 +246,8 @@ def set_shifts(items, source, *, weeks=(), cancelled=()):
         raise ValueError('The source returned zero shifts without a confirmed roster week.')
     tz = zone()
     active, removed, changes = reconcile(
-        shifts, items, source, lambda item: week_of(item_day(item, tz)) in weeks,
+        shifts, items, source,
+        lambda item: week_of(item_day(item, store_zone(settings, item['location'], tz))) in weeks,
         cancelled, tz,
     )
     today = datetime.now(tz).date()
@@ -292,7 +295,9 @@ def calendar_data(items, combos=None):
 
 def pay_weeks():
     effective, breaks = worked_roster(shifts, roster_state.get('worked', {}), roster_state['overrides'])
-    weeks = set(roster_state['weeks']) | {week_of(item_day(item, zone())) for item in shifts}
+    weeks = set(roster_state['weeks']) | {
+        week_of(item_day(item, store_zone(settings, item['location']))) for item in shifts
+    }
     return pay_breakdown(effective, settings, breaks, zone(), weeks)
 
 def workbook_path():
@@ -447,8 +452,8 @@ def finish_holiday_refresh():
         summary += f' {len(dates)} holiday dates changed for your selection.'
         if unavailable:
             summary += ' No verified update for ' + ', '.join(map(str, unavailable)) + '.'
-        if dates:
-            detail = 'Changed dates: ' + ', '.join(dates[:8])
+        if dates or affected:
+            detail = 'Changed dates: ' + ', '.join(dates[:8]) if dates else 'A store holiday was updated'
             if len(dates) > 8:
                 detail += f' and {len(dates) - 8} more'
             if affected:
@@ -620,7 +625,7 @@ def status():
                       'worked': worked_card(actuals.get(item['uid']))})
     amounts = money_preview(workbook_path(), weeks)
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
-    return dict(updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
+    return dict(app='Shift Sync', updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
@@ -851,7 +856,7 @@ if __name__ == '__main__':
     except OSError:
         with urlopen(f'{ORIGIN}/status', timeout=2) as response:
             existing = json.load(response)
-        if existing.get('workbook') != BOOK.name or 'feed_saved' not in existing:
+        if existing.get('app') != 'Shift Sync' and (existing.get('workbook') != BOOK.name or 'feed_saved' not in existing):
             raise RuntimeError(f'Port {PORT} is in use by another app.')
         if '--desktop' in os.sys.argv:
             subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
