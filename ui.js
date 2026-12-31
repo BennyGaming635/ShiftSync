@@ -35,6 +35,29 @@ function makeRows(id, entries) {
 }
 const aud = new Intl.NumberFormat('en-AU', {style:'currency', currency:'AUD'});
 function currency(value) { return aud.format(value / 100); }
+function renderUpdates(update) {
+  if (!update) return;
+  put('versionStatus', 'Installed ' + update.current + '. ' + (update.checking ? 'Checking GitHub…' :
+      update.message || (update.available ? update.version + ' is available.' :
+      update.version ? 'You have the latest release.' : 'Check GitHub for the latest release.')));
+  put('releaseNotes', update.available ? update.notes || '' : '');
+  el('releaseLink').hidden = !update.home;
+  el('releaseLink').href = update.release || update.home;
+  el('installUpdate').hidden = !update.available || !update.installer;
+  if (update.installer) el('installUpdate').href = update.installer;
+  el('checkUpdates').disabled = update.checking;
+  el('forgetUpdateToken').hidden = !update.connected;
+}
+el('checkUpdates').onclick = () => post('check-updates', {}, '', 'updateError');
+el('saveUpdateToken').onclick = () => {
+  const field = el('updateToken');
+  if (!field.value.trim()) {put('updateError','Enter a read-only GitHub token.'); return;}
+  const token = field.value;
+  field.value = '';
+  post('update-token', {token}, 'Update access saved.', 'updateError');
+};
+el('forgetUpdateToken').onclick = () => post('update-token', {token:''}, 'Update access removed.', 'updateError');
+
 function renderAmounts() {
   const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
   const selector = el('amountWeek');
@@ -174,6 +197,7 @@ function render(data) {
   put('excelStatus', data.results.excel || data.workbook + ' in Downloads');
   renderHolidays();
   renderAmounts();
+  renderUpdates(data.updates);
   put('holidayUpdate', data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
     data.results.holidays || 'Fair Work dates are checked daily when enabled.');
   el('refreshHolidays').disabled = data.holiday_refreshing;

@@ -24,6 +24,7 @@ from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
+from updates import RELEASES, VERSION, check_release
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -47,6 +48,8 @@ holiday_path = DATA / 'official-holidays.dpapi'
 reminded_path = DATA / 'combo-reminders.dpapi'
 apple_path = DATA / 'apple.dpapi'
 payslips_path = DATA / 'payslips.dpapi'
+update_token_path = DATA / 'github-updates.dpapi'
+update_token = read_private(update_token_path, '')
 payslips = read_private(payslips_path, {})
 saved_settings = read_private(state_path, {}, DATA / 'settings.json')
 settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
@@ -67,6 +70,10 @@ next_poll = 0
 next_holiday_check = 0
 holiday_worker = ThreadPoolExecutor(max_workers=1)
 holiday_job = None
+update_worker = ThreadPoolExecutor(max_workers=1)
+update_job = None
+update_result = {}
+next_update_check = 0
 stop_server = False
 
 
@@ -437,6 +444,27 @@ def finish_holiday_refresh():
         record('holidays', 'Could not apply official dates. Review the saved calendar.', False)
 
 
+def start_update_check():
+    global update_job, next_update_check
+    if update_job is not None:
+        return
+    update_job = update_worker.submit(check_release, update_token)
+    next_update_check = time.monotonic() + 86400
+
+
+def finish_update_check():
+    global update_job, update_result
+    if update_job is None or not update_job.done():
+        return
+    job, update_job = update_job, None
+    try:
+        update_result = job.result()
+    except ValueError as error:
+        update_result = {'message': str(error)}
+    except Exception:
+        update_result = {'message': 'GitHub returned release information Shift Sync could not read.'}
+
+
 def claim_combo_reminders():
     global reminded
     if not settings['combo_reminders']:
@@ -574,7 +602,8 @@ def status():
                       'worked': worked_card(actuals.get(item['uid']))})
     amounts = money_preview(workbook_path(), weeks)
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
-    return dict(reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
+    return dict(updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
+                         'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
@@ -655,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({'error': 'Unknown page.'}, 404)
 
     def do_POST(self):
-        global settings, apple, next_poll, next_holiday_check, stop_server
+        global settings, apple, next_poll, next_holiday_check, stop_server, update_token, update_result
         native = self.path.startswith('/native/')
         if (not self.valid_host() or
                 (native and not self.native_access()) or (not native and self.headers.get('Origin') != ORIGIN)):
@@ -768,6 +797,19 @@ class Handler(BaseHTTPRequestHandler):
                                                        for alert in roster_state['alerts']]})
             elif self.path == '/roster-error':
                 record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
+            elif self.path == '/check-updates':
+                start_update_check()
+            elif self.path == '/update-token':
+                token = payload.get('token', '').strip()
+                if token and (len(token) > 255 or not token.startswith('github_pat_') or not token.isascii() or any(c.isspace() for c in token)):
+                    raise ValueError('Use a fine-grained GitHub token with Contents: read for ShiftSync.')
+                if token:
+                    write_private(update_token_path, token)
+                else:
+                    update_token_path.unlink(missing_ok=True)
+                update_token = token
+                update_result = {}
+                start_update_check()
             elif self.path == '/refresh-holidays':
                 start_holiday_refresh()
             else:
@@ -806,6 +848,9 @@ if __name__ == '__main__':
         if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
             start_holiday_refresh()
         finish_holiday_refresh()
+        if update_token and time.monotonic() >= next_update_check:
+            start_update_check()
+        finish_update_check()
         if settings['feed'] and time.monotonic() >= next_poll:
             try:
                 pull()
