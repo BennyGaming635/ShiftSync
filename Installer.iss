@@ -23,6 +23,10 @@ OutputBaseFilename=ShiftSync-Setup
 Compression=lzma2
 SolidCompression=yes
 
+[InstallDelete]
+Type: files; Name: "{app}\ShiftSync.update-pending"
+Type: files; Name: "{app}\ShiftSync.update-pending.tmp"
+
 [Files]
 Source: "{#PayloadPath}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#BootstrapPath}"; DestName: "WebView2Setup.exe"; Flags: dontcopy

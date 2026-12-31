@@ -2,7 +2,8 @@
     [Parameter(Mandatory)][string]$Stage,
     [Parameter(Mandatory)][string]$Install,
     [Parameter(Mandatory)][int]$DesktopPid,
-    [Parameter(Mandatory)][int]$EnginePid
+    [Parameter(Mandatory)][int]$EnginePid,
+    [switch]$Recover
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,13 +67,28 @@ function Get-Hash([string]$Path) {
 
 $form.Show()
 [Windows.Forms.Application]::DoEvents()
-$touched = [Collections.Generic.List[object]]::new()
+$journal = Join-Path $Install "ShiftSync.update-pending"
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $backupRoot = Join-Path $Stage 'backup'
 $canRestart = $false
 $completed = $false
 $mutex = $null
 $ownsMutex = $false
+
+function Restore-Backup($Changes) {
+    foreach ($change in $Changes) {
+        $destination = Check-Path $change.path
+        if ($change.before) {
+            $backup = Join-Path $backupRoot $change.path
+            if ((Get-Hash $backup) -ne $change.before) { throw 'An update backup failed verification.' }
+            [IO.File]::Copy($backup, $destination, $true)
+        } else {
+            [IO.File]::Delete($destination)
+        }
+    }
+    [IO.File]::Delete($journal)
+}
+
 try {
     foreach ($processId in @($DesktopPid,$EnginePid)) {
         if ($processId -le 0) { continue }
@@ -85,6 +101,12 @@ try {
     if (!$ownsMutex) { throw 'Shift Sync reopened before the update could start. Quit and retry.' }
     $canRestart = $true
     $manifest = Get-Content -LiteralPath (Join-Path $Stage 'patch.json') -Raw | ConvertFrom-Json
+    if ($Recover) {
+        Show-Progress 0 'Restoring the previous version…'
+        Restore-Backup $manifest.files
+        Show-Progress 100 'Restored. Reopening Shift Sync…'
+        $completed = $true
+    } else {
     Show-Progress 0 "Checking the files for version $($manifest.version)…"
     foreach ($change in $manifest.files) {
         $destination = Check-Path $change.path
@@ -95,7 +117,6 @@ try {
             throw 'An update file failed verification.'
         }
     }
-    $clock.Restart()
     foreach ($change in $manifest.files) {
         $destination = Check-Path $change.path
         $backup = Join-Path $backupRoot $change.path
@@ -103,7 +124,19 @@ try {
             [IO.Directory]::CreateDirectory((Split-Path -Parent $backup)) | Out-Null
             [IO.File]::Copy($destination, $backup)
         }
-        $touched.Add($change)
+    }
+    $marker = "$journal.tmp"
+    $stream = [IO.File]::Open($marker, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Stage)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    [IO.File]::Move($marker, $journal)
+    $clock.Restart()
+    $processed = 0
+    foreach ($change in $manifest.files) {
+        $destination = Check-Path $change.path
         if ($change.after) {
             [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
             $temporary = "$destination.shiftsync-update"
@@ -120,26 +153,22 @@ try {
         } else {
             [IO.File]::Delete($destination)
         }
-        $fraction = $touched.Count / $manifest.files.Count
+        $processed++
+        $fraction = $processed / $manifest.files.Count
         $percent = [int][Math]::Floor(100 * $fraction)
         $seconds = [Math]::Ceiling($clock.Elapsed.TotalSeconds * (1 - $fraction) / $fraction)
         Show-Progress $percent "$percent% installed · about $seconds seconds remaining"
     }
+    [IO.File]::Delete($journal)
     Show-Progress 100 'Update complete. Reopening Shift Sync…'
     $completed = $true
+    }
 } catch {
     $failure = $_.Exception.Message
     $restoreFailed = $false
-    for ($index = $touched.Count - 1; $index -ge 0; $index--) {
-        $change = $touched[$index]
-        try {
-            $destination = Check-Path $change.path
-            if ($change.before) {
-                [IO.File]::Copy((Join-Path $backupRoot $change.path), $destination, $true)
-            } else {
-                [IO.File]::Delete($destination)
-            }
-        } catch { $restoreFailed = $true }
+    if ($ownsMutex -and [IO.File]::Exists($journal)) {
+        try { Restore-Backup $manifest.files }
+        catch { $restoreFailed = $true }
     }
     if ($restoreFailed) {
         $failure += " Rollback was incomplete. Run the full installer. Backups are in $backupRoot."

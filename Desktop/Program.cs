@@ -28,6 +28,7 @@ internal sealed partial class ShiftSyncWindow : Form
             if (!args.Contains("--background")) foreground.Set();
             return;
         }
+        if (RecoverPendingUpdate()) return;
         Application.Run(new ShiftSyncWindow(args, foreground, quitSignal));
     }
 
