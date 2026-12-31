@@ -263,8 +263,10 @@ def calendar_data(items, combos=None):
         event.add('dtstart', datetime.fromisoformat(item['begin']))
         event.add('dtend', datetime.fromisoformat(item['end']))
         event.add('summary', item['title'])
-        if item['location']:
-            event.add('location', item['location'])
+        profile = store_profile(settings, item['location'])
+        address = profile.get('address')
+        if item['location'] or address:
+            event.add('location', ', '.join(part for part in (item['location'], address) if part))
         lines = [line for line in item.get('notes', '').splitlines()
                  if line.strip().casefold() != 'synced by shiftsync']
         if item['uid'] in combos:
