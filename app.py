@@ -24,6 +24,7 @@ from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
+from updates import RELEASES, VERSION, check_release
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -47,6 +48,8 @@ holiday_path = DATA / 'official-holidays.dpapi'
 reminded_path = DATA / 'combo-reminders.dpapi'
 apple_path = DATA / 'apple.dpapi'
 payslips_path = DATA / 'payslips.dpapi'
+update_token_path = DATA / 'github-updates.dpapi'
+update_token = read_private(update_token_path, '')
 payslips = read_private(payslips_path, {})
 saved_settings = read_private(state_path, {}, DATA / 'settings.json')
 settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
@@ -67,6 +70,10 @@ next_poll = 0
 next_holiday_check = 0
 holiday_worker = ThreadPoolExecutor(max_workers=1)
 holiday_job = None
+update_worker = ThreadPoolExecutor(max_workers=1)
+update_job = None
+update_result = {}
+next_update_check = 0
 stop_server = False
 
 
