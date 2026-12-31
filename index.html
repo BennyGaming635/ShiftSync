@@ -75,7 +75,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <p id="empty" class="next">Connect MyJob or import a roster to see your shifts.</p>
       <div class="table"><table id="shiftTable" hidden><thead><tr><th>Shift</th><th>Starts</th><th>Ends</th><th>Breaks</th><th></th></tr></thead><tbody></tbody></table></div>
     </section>
-    <section class="card track"><h2>Apple Calendar</h2><p id="calendarStatus"></p><div class="actions"><button id="calendarButton">Sync Calendar</button><button id="calendarConnect">Connect iCloud</button><a class="button" href="/shifts.ics" download>Download .ics</a></div></section>
+    <section class="card track"><h2>Apple Calendar</h2><p id="calendarStatus"></p><div class="actions"><button id="calendarButton">Sync Calendar</button><button id="calendarConnect">Connect iCloud</button><a class="button" id="downloadCalendar" href="/shifts.ics" download>Download .ics</a></div></section>
   </section>
 
   <section id="punchView" hidden>

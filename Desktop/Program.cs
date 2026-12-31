@@ -71,6 +71,12 @@ internal sealed partial class ShiftSyncWindow : Form
                 await dashboard.EnsureCoreWebView2Async(environment);
                 await roster.EnsureCoreWebView2Async(environment);
                 dashboard.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = !IsDashboard(e.Uri);
+                dashboard.CoreWebView2.AddWebResourceRequestedFilter(localUrl + "*", CoreWebView2WebResourceContext.All);
+                dashboard.CoreWebView2.WebResourceRequested += (_, args) =>
+                {
+                    if (dashboardSession is not null && IsDashboard(args.Request.Uri))
+                        args.Request.Headers.SetHeader("X-ShiftSync-Session", dashboardSession);
+                };
                 dashboard.CoreWebView2.WebMessageReceived += DashboardMessage;
                 if (installed)
                     await dashboard.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.shiftSyncInstalled = true;");
