@@ -79,7 +79,7 @@ h1,h2,h3{text-wrap:balance}
 
 <div id="dashboard" hidden>
   <aside class="desktop-rail"><h1>Shift Sync</h1>
-    <nav class="tabs" aria-label="Views"><button data-view="today" aria-current="page">Today</button><button data-view="roster">Roster</button><button data-view="punch">Punches</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
+    <nav class="tabs" aria-label="Views"><button data-view="today" aria-current="page">Today</button><button data-view="roster">Roster</button><button data-view="punch">Review</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
     <button id="settingsButton">Settings</button>
   </aside>
   <div class="desktop-main">
@@ -111,10 +111,12 @@ h1,h2,h3{text-wrap:balance}
 
   <section id="punchView" hidden>
     <section class="card">
-      <div class="section-head"><div><h2>My Time Punches</h2><p id="punchStatus"></p></div><button id="openPunches" class="primary">Open time punches</button></div>
+      <div class="section-head"><div><h2>Review inbox</h2><p id="punchStatus"></p></div><button id="openPunches" class="primary">Open time punches</button></div>
       <p>In MyJob, open My Time Punches, pick a week, then select Import this page.</p>
       <p id="punchReview"></p>
-      <div class="table"><table id="punchTable" hidden><thead><tr><th>Unmatched store</th><th>Clock in</th><th>Clock out</th></tr></thead><tbody></tbody></table></div>
+      <div class="table"><table id="punchTable" hidden><thead><tr><th>Unmatched store</th><th>Clock in</th><th>Clock out</th><th></th></tr></thead><tbody></tbody></table></div>
+      <button id="addUnrostered">Record unrostered work</button>
+      <div id="reviewItems"></div>
     </section>
   </section>
   <section id="payView" hidden>
@@ -131,6 +133,7 @@ h1,h2,h3{text-wrap:balance}
       <div class="section-head"><h3>Payslip reconciliation</h3><button id="openPayslip">Enter payslip</button></div>
       <div class="table"><table id="payslipTable"><thead><tr><th>Category</th><th>Estimate</th><th>Payslip</th><th>Difference</th></tr></thead><tbody></tbody></table></div>
       <p id="payslipStatus"></p>
+      <div class="section-head"><p id="closeWeekStatus"></p><button id="openCloseWeek">Close pay week</button></div>
     </section>
     <section class="card"><details class="options"><summary>Public holidays <span id="holidayPlace" class="badge"></span></summary>
       <div class="section-head"><p id="holidayRange"></p><div class="actions"><label class="year-filter">Year <select id="holidayYear"></select></label><button id="refreshHolidays">Check for updates</button></div></div>
@@ -152,6 +155,20 @@ h1,h2,h3{text-wrap:balance}
   </section>
 </div>
 </div>
+<dialog id="resolvePunchDialog" aria-labelledby="resolvePunchTitle">
+  <div class="section-head"><h2 id="resolvePunchTitle">Review punch</h2><button data-close="resolvePunchDialog">Close</button></div>
+  <p id="resolvePunchInfo"></p>
+  <label>Apply worked hours to <select id="resolvePunchTarget"></select></label>
+  <p id="resolvePunchError" role="status" class="error"></p>
+  <button id="savePunchDecision" class="primary">Save worked hours</button>
+</dialog>
+<dialog id="closeWeekDialog" aria-labelledby="closeWeekTitle">
+  <h2 id="closeWeekTitle">Close pay week?</h2>
+  <p id="closeWeekInfo"></p>
+  <p>Closing saves the hours, estimate, and any recorded payslip as a fixed snapshot.</p>
+  <p id="closeWeekError" role="status" class="error"></p>
+  <div class="dialog-foot"><button data-close="closeWeekDialog">Cancel</button><button id="confirmCloseWeek" class="primary">Save snapshot</button></div>
+</dialog>
 <dialog id="shiftPanel" aria-labelledby="shiftPanelTitle">
   <div class="section-head"><h2 id="shiftPanelTitle">Shift details</h2><button data-close="shiftPanel">Close</button></div>
   <p id="shiftPanelStore"></p>
@@ -274,6 +291,7 @@ h1,h2,h3{text-wrap:balance}
 <dialog id="workedDialog">
   <div class="section-head"><h2>Worked hours</h2><button data-close="workedDialog">Close</button></div>
   <p id="workedScheduled"></p>
+    <label id="workedLocation" hidden>Store <input id="workedStore" maxlength="240"></label>
   <form id="workedForm">
     <div class="fields"><label>Actual start <input name="begin" type="datetime-local" required></label>
     <label>Actual finish <input name="end" type="datetime-local" required></label></div>
