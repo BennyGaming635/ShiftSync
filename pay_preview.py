@@ -62,3 +62,15 @@ def _read_book(path, revision):
 def read_book(path):
     stat = path.stat()
     return _read_book(path, (stat.st_mtime_ns, stat.st_size))
+
+
+def cents(value):
+    return int(value.quantize(CENT, rounding=ROUND_HALF_UP) * 100)
+
+
+def dollars(amount):
+    return f'{Decimal(amount) / 100:.2f}'
+
+
+def rate_amount(minutes, rate):
+    return cents(Decimal(minutes) * rate / 60)
