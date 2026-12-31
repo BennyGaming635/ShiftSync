@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event
 from private_store import read_private, write_private
+from worked import validate_breaks, worked_entry, worked_roster
 from holiday_refresh import fetch_published_years
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
@@ -272,7 +273,9 @@ def calendar_data(items, combos=None):
 
 
 def pay_weeks():
-    return pay_breakdown(shifts, settings, roster_state['overrides'], zone(), roster_state['weeks'])
+    effective, breaks = worked_roster(shifts, roster_state.get('worked', {}), roster_state['overrides'])
+    weeks = set(roster_state['weeks']) | {week_of(item_day(item, zone())) for item in shifts}
+    return pay_breakdown(effective, settings, breaks, zone(), weeks)
 
 def write_excel():
     from excel_sync import write_weekly_pay
