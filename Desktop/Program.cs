@@ -134,6 +134,11 @@ internal sealed partial class ShiftSyncWindow : Form
     private static bool IsPortal(string? value) =>
         IsHttps(value) && new Uri(value!).IdnHost == "myrestaurant.mcdonalds.com.au";
 
+    private static bool IsSignIn(Uri? url) =>
+        url is not null && (url.IdnHost == "login.microsoftonline.com" ||
+        url.IdnHost == "login.live.com" ||
+        (url.IdnHost == "myrestaurant.mcdonalds.com.au" && url.AbsolutePath.StartsWith("/GlobalAuthentication/Login", StringComparison.OrdinalIgnoreCase)));
+
     private bool IsDashboard(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var url) &&
         url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port == new Uri(localUrl).Port;
@@ -210,14 +215,14 @@ internal sealed partial class ShiftSyncWindow : Form
         {
             if (!IsPortal(roster.Source?.AbsoluteUri))
             {
-                await RosterNeedsAttention("Open MyJob, sign in, and go to My Roster first.", background);
+                await RosterNeedsAttention("Open MyJob, sign in, and go to My Roster first.", background, IsSignIn(roster.Source));
                 return;
             }
             if (refresh)
                 await RefreshRoster();
             if (!IsPortal(roster.Source?.AbsoluteUri))
             {
-                await RosterNeedsAttention("Your MyJob session needs attention. Open MyJob and sign in again.", background);
+                await RosterNeedsAttention("Open MyJob to sign in again.", background, IsSignIn(roster.Source));
                 return;
             }
             const string read = "location.hostname === 'myrestaurant.mcdonalds.com.au' && " +
@@ -239,7 +244,7 @@ internal sealed partial class ShiftSyncWindow : Form
         {
             if (!background)
                 Send(new { error = error is InvalidOperationException ? error.Message : "MyJob could not refresh. Check the pop-up." });
-            if (background && installed) await RosterNeedsAttention("MyJob could not refresh.", true);
+            if (installed) await RosterNeedsAttention("MyJob could not refresh.", background, IsSignIn(roster.Source));
         }
         finally
         {
