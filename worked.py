@@ -46,3 +46,12 @@ def worked_entry(item, payload, zone, now=None):
         raise ValueError('The worked start must be within 24 hours of the scheduled start.')
     return {'shift': {**item, 'begin': begin.isoformat(), 'end': end.isoformat()},
             'breaks': validate_breaks(payload.get('entries'), duration)}
+
+
+def worked_roster(shifts, entries, overrides):
+    actuals = {uid: entry['shift'] for uid, entry in entries.items()}
+    effective = {item['uid']: item for item in shifts} | actuals
+    ordered = sorted(effective.values(), key=lambda item: item['begin'])
+    if any(first['end'] > second['begin'] for first, second in zip(ordered, ordered[1:])):
+        raise ValueError('Worked and rostered shifts overlap. Review the times before exporting pay.')
+    return ordered, overrides | {uid: entry['breaks'] for uid, entry in entries.items()}
