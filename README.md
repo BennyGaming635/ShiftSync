@@ -1,73 +1,28 @@
 # Shift Sync
 
-Run **ShiftSync-Setup.exe** and open **Shift Sync** from the Start menu. Setup installs for your Windows user and includes the app runtimes. It can fetch Microsoft WebView2 if Windows does not already have it. Windows encrypts your roster, break overrides, history, private feed and Apple sign-in. On this PC the installer version can migrate the previous encrypted Shift Sync files. Sign in to MyJob again in the installed app to establish its browser session.
+A local Windows app for bringing McDonald’s MyJob rosters and time punches into Apple Calendar and an Excel pay tracker. Shift Sync is an independent project.
 
-Closing the window keeps Shift Sync in the notification area. Right-click its icon to see the last successful sync, refresh the roster, opt in to **Start with Windows**, or quit. Startup is off until you enable it. At sign-in the app starts in the tray. Roster checking and reminders run while the PC is awake.
+[Download the Windows installer](https://github.com/BennyGaming635/ShiftSync/releases/latest/download/ShiftSync-Setup.exe) · [Release notes](https://github.com/BennyGaming635/ShiftSync/releases) · [User guide](docs/user-guide.md)
 
-## MyJob
+## Quick setup
 
-Select **Open MyJob** in the Shift Sync window. Sign in at the McDonald's site in the pop-up, open **My Roster**, and select **Use this roster**. Shift Sync reads dates, times and locations and checks the count against MyJob when available. The pop-up closes after a successful import. Scheduled pulls use the same session while Shift Sync stays open in the tray. Sign in again if MyJob requires it.
+1. Run **ShiftSync-Setup.exe** on a 64-bit Windows PC. The installer runs for your Windows user and may download Microsoft WebView2. The installer is unsigned. Windows may show a publisher warning.
+2. Open **Shift Sync** and choose **Australia** or **New Zealand** in Setup Assistant. To revisit these choices, use **Settings → Run setup again**.
+3. Choose **Open MyJob** and sign in inside the app’s pop-up. Open **My Roster** and select **Import this page**. For worked times, open **My Time Punches**, choose the week, then select **Import this page** again.
+4. To estimate pay, choose **Create simple workbook** in setup. Open the workbook in desktop Excel, enter your rates on **Rates**, then save and close it. Review the estimate in **Pay** before the first Excel sync.
+5. For calendar sync, create a dedicated iCloud calendar named **Work Shifts** in Australia or **Work Shifts NZ** in New Zealand. Use **Connect Apple Calendar** with an app-specific password, then review which destinations should sync automatically. [Apple’s app-specific password instructions](https://support.apple.com/en-us/102654)
 
-If your account offers a shift-only calendar subscription URL, paste it into the private roster feed setting. Shift Sync checks the feed or refreshes My Roster at your selected interval. If your sign-in expires, sign in again. The **Activity** page shows additions, moves, cancellations and the last successful sync for each destination. Enable Windows roster alerts in Settings. For a fallback, import a timed .ics file or CSV with `date,start,end` headers. Optional columns are `id,title,location,break_minutes,notes`.
+You can skip Excel and iCloud during setup. The roster still works locally, and you can download an ICS file for manual calendar import.
 
-## Apple Calendar
+## Everyday use
 
-Create a dedicated **Work Shifts** calendar in iCloud. Use **Connect iCloud** to enter your Apple Account email and app-specific password. Shift Sync checks access before saving the sign-in. To remove it from this PC, use **Forget sign-in**. To revoke the password, use Apple Account settings.
+- **Roster** shows scheduled shifts, breaks and combo shift gaps. Apple Calendar follows the roster and syncs confirmed roster changes.
+- **Punches** shows imported time punches and entries that need review. Pay and Excel use matched punches or your manual worked-hours edits.
+- **Pay** previews hours, penalties, breaks and dollar estimates using your workbook’s saved inputs. It also compares estimates with payslips you enter.
+- **Activity** shows roster changes and successful sync times. Close the window to keep Shift Sync running in the tray. Use the tray menu to enable **Start with Windows** or quit.
 
-When MyJob displays a complete roster week and its published shift count matches, Shift Sync can detect removals within that week. A confirmed cancellation is removed on the next calendar sync when Shift Sync can verify ownership. An unambiguous move keeps the same event. Ambiguous changes appear as an addition and a cancellation. Calendar feeds and imports require an explicit cancellation to remove an existing event. You can also download an .ics file for a one-time import.
+## Data and source
 
-Calendar events use the store as the location and include the roster notes and the line `synced by ShiftSync`. Consecutive shifts at the same store on the same day with a gap are marked as a combo shift on the roster and in each event. The gap is outside both paid segments.
+Shift Sync stores roster history, settings and saved sign-ins locally under your Windows account using Windows DPAPI. Calendar sync sends event data to iCloud when enabled. Workbook files are stored separately in Downloads. If you report a bug, redact names, employee identifiers, sign-in details and private feed URLs.
 
-Combo shift reminders show the start of the first segment and when to return after the gap. The default is 30 minutes before the first segment. Change the lead time or turn off reminders in Settings.
-
-[Apple’s app-specific password instructions](https://support.apple.com/en-us/102654)
-
-Shift Sync verifies the sign-in and checks for the exact calendar name before saving credentials. If iCloud signs in but the calendar is missing, create it in iCloud or update the name in Settings. A failed connection leaves any previous saved credentials in place.
-
-## Weekly pay
-
-The default work region is South Australia and the time zone is Australia/Adelaide. Shifts under 4 hours have no breaks. Shifts of 4 to under 5 hours get one paid 10-minute rest. Shifts of 5 to under 9 hours also get one unpaid meal. Shifts of 9 hours or more use either two paid rests and one unpaid meal or one paid rest and two unpaid meals. Meals default to 30 minutes and can be set to 30–60 minutes. Each rostered segment uses the table separately. Breaks without known timing are spaced within the shift, and **Edit** lets you enter the exact breaks. The **Pay** view shows ordinary hours, penalty categories, paid and unpaid breaks, and paid hours before Excel writes the estimate. Weekend and public holiday categories take precedence over late-night categories. Enter overtime in Excel. Tax, deductions and allowances use the workbook’s formulas and inputs.
-
-### Australian public holidays
-
-The bundled calendar covers published 2026 and 2027 dates for the six states, ACT, NT, Jervis Bay Territory, Norfolk Island, Christmas Island and the Cocos (Keeling) Islands, with selectable regional days. **Pay → Public holidays** shows the dates and local hours used by the estimate. **Settings → Work state or territory** controls the calendar. Selecting a local area applies its published days and any listed substitutions. Check that your workplace is within the declared locality before enabling it. Public-service-only days and bank-only days are excluded from the general workplace calendars. Island dates marked subject to change use the published provisional dates.
-
-Only paid time within an active holiday window is counted in the public-holiday column. For example, South Australia’s New Year’s Eve begins at 19:00. Extra holidays may be entered in Settings as `YYYY-MM-DD` or `YYYY-MM-DD HH:MM-HH:MM`. A date-only entry leaves an existing official window in place. The app checks published Fair Work dates and NSW and Queensland regional lists daily. **Pay → Public holidays → Check for updates** runs the same check on demand. If a source is unavailable, saved dates stay in use. **Activity** flags changed dates in your area and shows any change to estimated public holiday minutes for your roster. Other regional and external-territory dates use the bundled snapshot.
-
-[Fair Work 2026](https://www.fairwork.gov.au/employment-conditions/public-holidays/2026-public-holidays) · [Fair Work 2027](https://www.fairwork.gov.au/employment-conditions/public-holidays/2027-public-holidays) · [SafeWork SA](https://www.safework.sa.gov.au/resources/public-holidays)
-
-[NSW local holidays](https://www.nsw.gov.au/about-nsw/public-holidays/local-public-holidays) · [NT public and regional holidays](https://nt.gov.au/nt-public-holidays) · [Queensland show holidays](https://www.qld.gov.au/recreation/travel/holidays/show) · [WorkSafe Tasmania](https://worksafe.tas.gov.au/topics/laws-and-compliance/public-holidays) · [Business Victoria](https://business.vic.gov.au/business-information/public-holidays/victorian-non-metropolitan-public-holidays-2026) · [Victorian Government Gazette](https://www.gazette.vic.gov.au/gazette/Gazettes2026/GG2026G024.pdf#page=33) · [Western Australia](https://www.wa.gov.au/service/employment/workplace-arrangements/public-holidays-western-australia)
-
-[Jervis Bay Territory](https://www.infrastructure.gov.au/territories-regions-cities/territories/jervis_bay/community/bulletins/bulletins-2017/bulletin-2017-11) · [Norfolk Island 2026](https://www.nirc.gov.au/files/assets/public/v/1/your-council/documents/nirc-gazettes/2025/2025-07-11-gazette-no-26.pdf#page=3) · [Norfolk Island 2027](https://www.nirc.gov.au/files/assets/public/v/1/your-council/documents/nirc-gazettes/2026/2026-07-28-gazette-no-29.pdf) · [Christmas Island 2026](https://www.infrastructure.gov.au/sites/default/files/documents/community-bulletin-ci-public-holidays-2026.pdf) · [Cocos (Keeling) Islands 2026](https://www.infrastructure.gov.au/sites/default/files/documents/community-bulletin-cki-public-holidays-2026.pdf) · [Indian Ocean Territories 2027](https://www.infrastructure.gov.au/territories-regions/territories/indian-ocean-territories-christmas-island-and-cocos-keeling-islands/community-bulletins-updates-and-media-releases/indian-ocean-territories-community-bulletins-2026)
-
-Close the Downloads workbook before writing. The app sends hours and shift counts to **Weekly pay**, and desktop Excel calculates the estimate using the workbook’s own rates. It updates blank weeks and weeks previously written by Shift Sync whose inputs still match its Notes marker. Manually edited and paid weeks are skipped. Weeks absent from the current roster keep their previous entries. The first successful update creates a backup beside the workbook.
-
-Use the preview before enabling automatic writes for Excel or Apple Calendar.
-
-
-## Build from source
-
-For the Windows installer, use Python, the .NET SDK, Inno Setup and the Microsoft Evergreen WebView2 bootstrapper. Run `Build-Installer.ps1 -InnoCompiler <ISCC.exe> -WebViewBootstrapper <WebView2 installer>`. It runs the Calendar tests and bundles the CalDAV client, Windows desktop app and installer. Local rosters, settings and credentials stay outside Git and the installer.
-
-
-### Worked shifts
-
-Use **Worked hours** on a past shift to enter the actual start, finish and paid or unpaid breaks. The Pay preview and Excel export use those edits. Apple Calendar and roster reminders continue to use the scheduled shift. Use **Use rostered hours** to clear a worked entry. Existing workbook weeks marked paid or manually maintained retain their protections.
-
-
-Use **Store** beside a roster row to save its street address, time zone and regional holiday selections. Calendar locations use the saved address. Pay uses the store’s holiday windows when a jurisdiction is selected. Refresh the roster after changing a time zone so scheduled times are read again in that zone.
-
-
-**Pay → Dollar breakdown** uses saved hourly rates for the relevant week, along with the workbook’s allowances and deductions. It shows category amounts and estimated gross and net pay before writing to Excel. Save rate changes in Excel before viewing the preview. Overtime rates remain available in the workbook for manual adjustments.
-
-
-Use **Enter payslip** in Pay to record a weekly net payment and optional components. The comparison highlights differences in ordinary wages, penalty wages, allowances and deductions. Payslips stay encrypted on the PC and do not overwrite the workbook’s input cells.
-
-
-When a scheduled MyJob fetch reaches a sign-in page, Shift Sync pauses that source and shows a Windows tray alert. Click the alert or choose **Sign in to MyJob** from the tray or roster page. After signing in, open **My Roster** and choose **Use this roster** to resume background checks.
-
-
-**Settings → App updates** shows the installed version, current release notes and an installer link when a newer release exists. For unattended daily checks of the private repository, save a fine-grained GitHub token scoped to ShiftSync with Contents read permission. Updates are downloaded and installed only when you choose them. The token is encrypted on this PC and can be removed in Settings.
-
-
-During setup, choose **Create simple workbook** to save a new tracker in Downloads. It has **Weekly pay** and **Rates** tabs. Enter your hourly rates in the Rates tab, then use Pay to preview and write the weekly hours. You can select the original workbook again in **Settings → Set up Excel**. Existing files are preserved. The simple template has weekly rows through 2030.
+[Build and test from source](docs/development.md)
