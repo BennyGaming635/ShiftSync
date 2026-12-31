@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from icalendar import Calendar, Event
 from private_store import read_private, write_private
 from worked import validate_breaks, worked_entry, worked_roster
+from punches import match_punches, read_week
 from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
@@ -41,7 +42,7 @@ DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
-               roster_page='', stores={}, tracker_file='')
+               roster_page='', punches_page='', stores={}, tracker_file='')
 state_path = DATA / 'settings.dpapi'
 roster_path = DATA / 'roster.dpapi'
 history_path = DATA / 'history.dpapi'
@@ -294,11 +295,39 @@ def calendar_data(items, combos=None):
 
 
 def pay_weeks():
-    effective, breaks = worked_roster(shifts, roster_state.get('worked', {}), roster_state['overrides'])
+    effective, breaks = worked_roster(shifts, pay_actuals()[0], roster_state['overrides'])
     weeks = set(roster_state['weeks']) | {
         week_of(item_day(item, store_zone(settings, item['location']))) for item in shifts
     }
     return pay_breakdown(effective, settings, breaks, zone(), weeks)
+
+
+def pay_actuals():
+    matched, review = match_punches(roster_state.get('punch_weeks', {}), shifts,
+                                   lambda name: store_zone(settings, name))
+    return matched | roster_state.get('worked', {}), review
+
+
+def save_punches(payload):
+    week, entries, incomplete = read_week(payload['week'], payload['rows'], shift, local_datetime,
+                                          lambda name: store_zone(settings, name))
+    weeks = dict(roster_state.get('punch_weeks', {}))
+    if incomplete:
+        previous = {entry['shift']['uid']: entry for entry in weeks.get(week, [])}
+        previous.update((entry['shift']['uid'], entry) for entry in entries)
+        weeks[week] = list(previous.values())
+    else:
+        weeks[week] = entries
+    save_roster({**roster_state, 'punch_weeks': weeks})
+    page = payload.get('url', '')
+    if valid_portal(page):
+        updated = {**settings, 'punches_page': page}
+        write_private(state_path, updated)
+        settings.update(updated)
+    summary = f'Imported {len(entries)} punches for the week of {week}.'
+    if incomplete:
+        summary += f' {incomplete} incomplete entries were skipped.'
+    return summary
 
 def workbook_path():
     return tracker_path(BOOK, settings['tracker_file'])
@@ -505,14 +534,18 @@ def claim_combo_reminders():
 
 
 def save_roster_page(url):
-    page = urlparse(url)
-    if (page.scheme != 'https' or page.hostname != 'myrestaurant.mcdonalds.com.au' or
-            page.username or page.password):
+    if not valid_portal(url):
         return
     if settings['roster_page'] != url:
         updated = {**settings, 'roster_page': url}
         write_private(state_path, updated)
         settings.update(updated)
+
+
+def valid_portal(url):
+    page = urlparse(url)
+    return page.scheme == 'https' and page.hostname == 'myrestaurant.mcdonalds.com.au' and not (
+        page.username or page.password or page.port not in (None, 443))
 
 
 def run_destination(destination, action, *, raise_on_failure=False):
@@ -521,6 +554,7 @@ def run_destination(destination, action, *, raise_on_failure=False):
     except Exception as error:
         fallback = {'excel': 'Excel could not save the tracker. Close it and retry.',
                     'calendar': 'iCloud could not sync. Check access and reconnect.',
+                    'punches': 'MyJob time punches could not be read. Check the week and try again.',
                     'roster': 'MyJob could not sync. Check the feed or sign-in.'}
         message = str(error) if isinstance(error, ValueError) else fallback[destination]
         record(destination, message, False)
@@ -607,11 +641,11 @@ def status():
     except ValueError as error:
         weeks = {}
         pay_error = str(error)
-    public = {key: value for key, value in settings.items() if key not in ('roster_page',)}
+    public = {key: value for key, value in settings.items() if key not in ('roster_page', 'punches_page')}
     public['feed'] = ''
     cards = []
     combos = combo_notes(shifts, zone())
-    actuals = roster_state.get('worked', {})
+    actuals, punch_review = pay_actuals()
     display_shifts = {item['uid']: item for item in shifts}
     for uid, entry in actuals.items():
         if uid not in display_shifts:
@@ -622,7 +656,8 @@ def status():
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
                       'combo': combos.get(item['uid'], ''),
-                      'worked': worked_card(actuals.get(item['uid']))})
+                      'worked': worked_card(actuals.get(item['uid'])),
+                      'punch': item['uid'] in actuals and item['uid'] not in roster_state.get('worked', {})})
     amounts = money_preview(workbook_path(), weeks)
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
     return dict(app='Shift Sync', updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
@@ -632,6 +667,8 @@ def status():
                 workbook=workbook_path().name, workbook_ready=workbook_path().is_file(),
                 holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
+                punches=sum(len(entries) for entries in roster_state.get('punch_weeks', {}).values()),
+                punch_review=[{**worked_card(entry), 'location': entry['shift']['location']} for entry in punch_review],
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
 
@@ -697,7 +734,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/native/status' and self.native_access():
             self.json(dict(successes=history['successes'], results=history['results'],
                            interval=settings['interval'], feed=bool(settings['feed']),
-                           roster_page=settings['roster_page'], portal=settings['url'], alerts=settings['alerts'],
+                           roster_page=settings['roster_page'], punches_page=settings['punches_page'],
+                           portal=settings['url'], alerts=settings['alerts'],
                            workbook_path=str(workbook_path()),
                            myjob_sign_in=history.get('myjob_sign_in', False),
                            changes=[{'id': alert['id'], 'kind': alert['kind']}
@@ -723,6 +761,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/native/stop':
                 stop_server = True
                 self.json(dict(ok=True))
+                return
+            if self.path in ('/native/punches', '/desktop-punches'):
+                run_destination('punches', lambda: save_punches(payload), raise_on_failure=True)
+                if settings['excel']:
+                    run_destination('excel', write_excel)
+                self.json(status())
                 return
             if self.path == '/native/reminders':
                 self.json(dict(reminders=claim_combo_reminders()))
@@ -754,7 +798,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores', 'tracker_file')}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'punches_page', 'stores', 'tracker_file')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])

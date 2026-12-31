@@ -53,7 +53,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 
 <div id="dashboard" hidden>
   <header class="top"><div><h1>Shift Sync</h1><p id="nextShift"></p></div><button id="settingsButton">Settings</button></header>
-  <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page">Roster</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
+  <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page">Roster</button><button data-view="punch">Punches</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
   <p id="message" class="message" role="status"></p>
   <section id="rosterView">
     <section class="card">
@@ -65,6 +65,14 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
     <section class="card track"><h2>Apple Calendar</h2><p id="calendarStatus"></p><div class="actions"><button id="calendarButton">Sync Calendar</button><button id="calendarConnect">Connect iCloud</button><a class="button" href="/shifts.ics" download>Download .ics</a></div></section>
   </section>
 
+  <section id="punchView" hidden>
+    <section class="card">
+      <div class="section-head"><div><h2>My Time Punches</h2><p id="punchStatus"></p></div><button id="openPunches" class="primary">Open time punches</button></div>
+      <p>In MyJob, open My Time Punches, pick a week, then select Import this page.</p>
+      <p id="punchReview"></p>
+      <div class="table"><table id="punchTable" hidden><thead><tr><th>Unmatched store</th><th>Clock in</th><th>Clock out</th></tr></thead><tbody></tbody></table></div>
+    </section>
+  </section>
   <section id="payView" hidden>
     <section class="card">
       <div class="section-head"><div><h2>Weekly pay inputs</h2><p>Excel uses these hours and your workbook’s rates to calculate estimates.</p></div><div class="actions"><button id="openPayWorkbook">Open tracker</button><button id="excelButton" class="primary">Update Excel</button></div></div>
@@ -218,3 +226,4 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 </dialog>
 </body>
 </html>
+
