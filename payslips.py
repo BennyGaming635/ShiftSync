@@ -28,3 +28,22 @@ def validate_payslip(week, payload):
     if paid_on:
         date.fromisoformat(paid_on)
     return {**amounts, 'paid_on': paid_on}
+
+
+def compare_payslip(estimate, actual):
+    if not estimate or 'missing' in estimate:
+        return {'actual': actual, 'comparisons': [], 'residual': None}
+    ordinary = estimate['categories']['Ordinary']
+    expected = dict(ordinary=ordinary, penalties=estimate['wages']-ordinary,
+                    allowances=estimate['allowances'], deductions=estimate['deductions'], net=estimate['net'])
+    rows = []
+    for key, value in expected.items():
+        actual_value = actual[key]
+        rows.append(dict(key=key, estimate=value, actual=actual_value,
+                         difference=None if actual_value is None else actual_value-value))
+    residual = None
+    if all(row['difference'] is not None for row in rows):
+        differences = {row['key']: row['difference'] for row in rows}
+        residual = differences['net'] - (differences['ordinary'] + differences['penalties'] +
+                                         differences['allowances'] - differences['deductions'])
+    return {'actual': actual, 'comparisons': rows, 'residual': residual}
