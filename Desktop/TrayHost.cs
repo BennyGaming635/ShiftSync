@@ -293,21 +293,25 @@ internal sealed partial class ShiftSyncWindow
         seenAlerts = unread;
     }
 
-    private async Task RosterNeedsAttention(string message, bool background)
+    private async Task RosterNeedsAttention(string message, bool background, bool signIn = false)
     {
-        if (!background)
+        if (!background && !signIn)
         {
             Send(new { error = message });
             return;
         }
         try
         {
-            await EngineRequest("native/roster-error", new { });
-            if (lastSync.Tag is not true)
+            if (installed)
+                await EngineRequest("native/roster-error", new { sign_in = signIn });
+            if (signIn && lastSync.Tag is not true)
             {
                 lastSync.Tag = true;
-                notifications.ShowBalloonTip(5000, "Shift Sync", message, ToolTipIcon.Info);
+                signInNeeded = true;
+                notifications.ShowBalloonTip(5000, "MyJob sign-in needed",
+                    "Open MyJob to reconnect your roster. Click here to sign in.", ToolTipIcon.Info);
             }
+            Send(new { synced = true });
         }
         catch (Exception) { }
     }
