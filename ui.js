@@ -45,20 +45,71 @@ function renderUpdates(update) {
   put('releaseNotes', update.available ? update.notes || '' : '');
   el('releaseLink').hidden = !update.home;
   el('releaseLink').href = update.release || update.home;
-  el('installUpdate').hidden = !update.available || !update.installer;
-  if (update.installer) el('installUpdate').href = update.installer;
+  el('installUpdate').hidden = !update.available;
   el('checkUpdates').disabled = update.checking;
   el('forgetUpdateToken').hidden = !update.connected;
+  renderUpdateSheet(update);
 }
-el('checkUpdates').onclick = () => post('check-updates', {}, '', 'updateError');
-el('saveUpdateToken').onclick = () => {
-  const field = el('updateToken');
-  if (!field.value.trim()) {put('updateError','Enter a read-only GitHub token.'); return;}
-  const token = field.value;
-  field.value = '';
-  post('update-token', {token}, 'Update access saved.', 'updateError');
+function renderUpdateSheet(update) {
+  if (!el('updateDialog').open) return;
+  const progress = update.progress || {};
+  const active = ['downloading', 'verifying'].includes(progress.phase);
+  const ready = progress.phase === 'ready';
+  const incremental = Boolean(window.shiftSyncInstalled && update.patch);
+  put('updateVersion', 'Shift Sync ' + (update.version || ''));
+  const notes = update.notes || 'See the GitHub release for details.';
+  const panel = el('updateNotes');
+  if (panel.dataset.source !== notes) {
+    panel.dataset.source = notes;
+    panel.replaceChildren(...notes.split('\n').filter(line => line.trim()).map(line => {
+      const heading = /^#{1,6}\s+/.test(line);
+      const bullet = /^\s*[-*]\s+/.test(line);
+      const item = document.createElement(heading ? 'h4' : 'p');
+      item.className = bullet ? 'update-note-item' : '';
+      item.textContent = line.replace(/^#{1,6}\s+|^\s*[-*]\s+/g, '');
+      return item;
+    }));
+  }
+  el('updateProgress').hidden = !active && !ready;
+  el('updateProgress').value = progress.percent || 0;
+  const eta = progress.eta == null ? 'Estimating time remaining…' :
+    progress.eta < 60 ? 'About ' + progress.eta + ' seconds remaining' :
+      'About ' + Math.ceil(progress.eta / 60) + ' minutes remaining';
+  const status = {
+    downloading: (progress.percent || 0) + '% downloaded · ' + eta,
+    verifying: 'Verifying the downloaded files…',
+    ready: 'Download verified. Shift Sync will close briefly to apply the update.',
+    failed: progress.message
+  };
+  put('updateState', status[progress.phase] || (incremental ?
+    (update.patch.size / 1048576).toFixed(1) + ' MB · Only changed files will be installed.' :
+    'This version needs the full installer.'));
+  el('fullInstaller').hidden = !update.installer;
+  if (update.installer) el('fullInstaller').href = update.installer;
+  el('performUpdate').hidden = !incremental;
+  el('performUpdate').disabled = active;
+  put('performUpdate', ready ? 'Install and restart' : 'Download update');
+}
+el('installUpdate').onclick = () => {
+  el('updateDialog').showModal();
+  renderUpdateSheet(current.updates);
 };
-el('forgetUpdateToken').onclick = () => post('update-token', {token:''}, 'Update access removed.', 'updateError');
+el('performUpdate').onclick = () => {
+  const ready = current.updates.progress?.phase === 'ready';
+  el('performUpdate').disabled = true;
+  put('updateState', ready ? 'Opening the update helper…' : 'Starting download…');
+  desktop?.postMessage({action:ready ? 'apply-update' : 'download-update'});
+};
+el('checkUpdates').onclick = () => post('check-updates', {}, '', 'updateError');
+el('forgetUpdateToken').onclick = () => post('update-token', {token:''}, 'Old update token removed.', 'updateError');
+desktop?.addEventListener('message', event => {
+  if (event.data.update_refresh) refresh();
+  if (event.data.update_error) {
+    put('updateState', event.data.update_error);
+    el('performUpdate').disabled = false;
+  }
+});
+setInterval(() => { if (el('updateDialog').open) refresh(); }, 1000);
 
 function renderAmounts() {
   const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
