@@ -124,7 +124,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="restartSetup" type="button">Run setup again</button></div>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button></div>
   </form>
 </dialog>
 
@@ -148,6 +148,19 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
   <label>Or paste CSV or My Roster text <textarea id="importText" placeholder="date,start,end,break_minutes"></textarea></label>
   <p>For CSV, use YYYY-MM-DD dates and 24-hour times. Columns can include id, title, location, break_minutes and notes.</p>
   <p id="importError" class="error" role="status"></p><button id="importButton" class="primary">Import roster</button>
+</dialog>
+<dialog id="storeDialog">
+  <div class="section-head"><h2>Store settings</h2><button data-close="storeDialog">Close</button></div>
+  <form id="storeForm">
+    <label>Roster store name <input name="name" required maxlength="240"></label>
+    <label>Street address <input name="address" maxlength="300"></label>
+    <div class="fields"><label>Time zone <input name="zone" placeholder="Use the default work time zone"></label>
+    <label>Holiday jurisdiction <select name="jurisdiction"></select></label></div>
+    <label>Local holiday areas <select name="areas" multiple size="4"></select></label>
+    <p>Hold Ctrl to select multiple local areas. Refresh MyJob after changing a store’s time zone.</p>
+    <p id="storeError" class="error" role="status"></p>
+    <div class="actions"><button id="removeStore" type="button">Use defaults</button><button class="primary">Save store</button></div>
+  </form>
 </dialog>
 <dialog id="workedDialog">
   <div class="section-head"><h2>Worked hours</h2><button data-close="workedDialog">Close</button></div>

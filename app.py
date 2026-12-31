@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from icalendar import Calendar, Event
 from private_store import read_private, write_private
 from worked import validate_breaks, worked_entry, worked_roster
+from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
@@ -35,7 +36,7 @@ DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
-               roster_page='')
+               roster_page='', stores={})
 state_path = DATA / 'settings.dpapi'
 roster_path = DATA / 'roster.dpapi'
 history_path = DATA / 'history.dpapi'
@@ -68,11 +69,11 @@ def zone():
     return ZoneInfo(settings['zone'])
 
 
-def local_datetime(day, value):
+def local_datetime(day, value, tz=None):
     value = value.strip()
     for pattern in ('%H:%M', '%I:%M %p', '%I:%M%p', '%I%p'):
         try:
-            return datetime.combine(day, datetime.strptime(value, pattern).time(), zone())
+            return datetime.combine(day, datetime.strptime(value, pattern).time(), tz or zone())
         except ValueError:
             continue
     raise ValueError(f'Unrecognised shift time: {value}')
@@ -110,8 +111,9 @@ def from_rows(rows):
     result = []
     for row in rows:
         day = local_date(row['date'])
-        begin = local_datetime(day, row['start'])
-        end = local_datetime(day, row['end'])
+        tz = store_zone(settings, row.get('location') or '')
+        begin = local_datetime(day, row['start'], tz)
+        end = local_datetime(day, row['end'], tz)
         if end <= begin:
             end += timedelta(days=1)
         minutes = (row.get('break_minutes') or '').strip()
@@ -161,8 +163,9 @@ def parse_myjob(text):
         day = local_date(match['start_day'])
         if day != local_date(match['day']):
             raise ValueError('MyJob shows conflicting shift dates. Check the roster before syncing.')
-        begin = local_datetime(day, match['start'])
-        end = local_datetime(local_date(match['end_day']), match['end'])
+        tz = store_zone(settings, match['location'])
+        begin = local_datetime(day, match['start'], tz)
+        end = local_datetime(local_date(match['end_day']), match['end'], tz)
         stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         block = re.split(r'(?im)^Roster period from\b', text[match.end():stop], maxsplit=1)[0]
         lines = [line for line in block.splitlines() if line and
@@ -260,8 +263,10 @@ def calendar_data(items, combos=None):
         event.add('dtstart', datetime.fromisoformat(item['begin']))
         event.add('dtend', datetime.fromisoformat(item['end']))
         event.add('summary', item['title'])
-        if item['location']:
-            event.add('location', item['location'])
+        profile = store_profile(settings, item['location'])
+        address = profile.get('address')
+        if item['location'] or address:
+            event.add('location', ', '.join(part for part in (item['location'], address) if part))
         lines = [line for line in item.get('notes', '').splitlines()
                  if line.strip().casefold() != 'synced by shiftsync']
         if item['uid'] in combos:
@@ -504,10 +509,21 @@ def pull(*, manual=False):
         update_outputs()
 
 
+def save_store(name, profile):
+    stores = dict(settings['stores'])
+    if profile is None:
+        stores.pop(store_key(name), None)
+    else:
+        stores[store_key(name)] = validate_store(name, profile)
+    updated = {**settings, 'stores': stores}
+    write_private(state_path, updated)
+    settings.update(updated)
+
+
 def worked_card(entry):
     if entry is None:
         return None
-    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(zone()).isoformat()
+    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(store_zone(settings, entry['shift']['location'])).isoformat()
                 for key in ('begin', 'end')}, 'breaks': entry['breaks']}
 
 
@@ -529,7 +545,7 @@ def status():
             display_shifts[uid] = {**entry['shift'], 'retired': True}
     for item in sorted(display_shifts.values(), key=lambda entry: entry['begin']):
         breaks, label = shift_breaks(item, settings, roster_state['overrides'])
-        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(zone()).isoformat()
+        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(store_zone(settings, item['location'])).isoformat()
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
                       'combo': combos.get(item['uid'], ''),
@@ -552,7 +568,7 @@ def set_worked(uid, payload):
     if payload is None:
         entries.pop(uid, None)
     else:
-        entries[uid] = worked_entry(item, payload, zone())
+        entries[uid] = worked_entry(item, payload, store_zone(settings, item['location']))
     worked_roster(shifts, entries, roster_state['overrides'])
     save_roster({**roster_state, 'worked': entries})
 
@@ -655,7 +671,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k != 'roster_page'}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'stores')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])
@@ -710,6 +726,8 @@ class Handler(BaseHTTPRequestHandler):
                 apple = None
             elif self.path == '/calendar':
                 run_destination('calendar', push_calendar, raise_on_failure=True)
+            elif self.path == '/store':
+                save_store(payload['name'], payload.get('profile'))
             elif self.path == '/worked':
                 set_worked(payload['uid'], payload.get('actual'))
             elif self.path == '/breaks':
