@@ -12,6 +12,7 @@ from urllib.request import Request
 from network_policy import https_url, open_https
 
 from update_bundle import LIMIT, stage
+from release_trust import MANIFEST, verify_release
 
 VERSION = '1.4.0'
 REPOSITORY = 'BennyGaming635/ShiftSync'
@@ -62,7 +63,32 @@ def check_release():
             raw = response.read(512001)
             if len(raw) > 512000:
                 raise ValueError('The release description is too large.')
-        return selected_release(json.loads(raw))
+        data = json.loads(raw)
+        release = selected_release(data)
+        if not release['available']:
+            return release
+        manifest_url = RELEASES + '/download/' + release['version'] + '/' + MANIFEST
+        if not any(asset.get('browser_download_url') == manifest_url for asset in data.get('assets', [])):
+            return {**release, 'patch': None, 'installer': '',
+                    'message': 'This release has no trusted Shift Sync manifest.'}
+        with open_https(Request(manifest_url, headers=headers), github_download_url, timeout=12) as response:
+            manifest = response.read(65537)
+        if len(manifest) > 65536:
+            raise ValueError('The signed release manifest is too large.')
+        assets = verify_release(manifest, release['version'])
+        for key in ('patch', 'installer'):
+            candidate = release[key]
+            if not candidate:
+                continue
+            url = candidate['url'] if key == 'patch' else candidate
+            name = url.rsplit('/', 1)[-1]
+            metadata = assets.get(name)
+            github_asset = next((item for item in data.get('assets', [])
+                                 if item.get('browser_download_url') == url), {})
+            if (not isinstance(metadata, dict) or metadata.get('size') != github_asset.get('size')
+                    or 'sha256:' + str(metadata.get('digest')) != github_asset.get('digest')):
+                release[key] = None if key == 'patch' else ''
+        return release
     except HTTPError as error:
         if error.code == 403:
             raise ValueError('GitHub temporarily limited update checks. Try again later.') from None

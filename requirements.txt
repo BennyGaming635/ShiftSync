@@ -1,3 +1,4 @@
 icalendar==7.3.3
 caldav==3.7.0
 pywin32==312
+cryptography==46.0.5
