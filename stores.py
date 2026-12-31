@@ -39,3 +39,11 @@ def validate_store(name, payload):
             raise ValueError('Enter an IANA time zone such as Australia/Adelaide.') from None
     return {'name': name.strip(), 'address': address.strip(), 'jurisdiction': code,
             'zone': zone or (JURISDICTIONS[code][1] if code else ''), 'holiday_areas': list(dict.fromkeys(areas))}
+
+
+def store_holiday_settings(settings, name):
+    profile = store_profile(settings, name)
+    if not profile.get('jurisdiction'):
+        return settings
+    return {**settings, 'jurisdiction': profile['jurisdiction'],
+            'holiday_areas': profile['holiday_areas'], 'holiday': ''}
