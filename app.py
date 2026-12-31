@@ -21,6 +21,7 @@ from private_store import read_private, write_private
 from worked import validate_breaks, worked_entry, worked_roster
 from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
+from pay_preview import preview as money_preview
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -281,6 +282,10 @@ def pay_weeks():
     effective, breaks = worked_roster(shifts, roster_state.get('worked', {}), roster_state['overrides'])
     weeks = set(roster_state['weeks']) | {week_of(item_day(item, zone())) for item in shifts}
     return pay_breakdown(effective, settings, breaks, zone(), weeks)
+
+def workbook_path():
+    return BOOK
+
 
 def write_excel():
     from excel_sync import write_weekly_pay
@@ -551,7 +556,7 @@ def status():
                       'combo': combos.get(item['uid'], ''),
                       'worked': worked_card(actuals.get(item['uid']))})
     return dict(settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
-                shifts=cards, weeks=weeks, pay_error=pay_error, results=history['results'],
+                shifts=cards, weeks=weeks, pay_amounts=money_preview(workbook_path(), weeks), pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
