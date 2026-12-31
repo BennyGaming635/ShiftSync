@@ -742,6 +742,22 @@ def status():
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
 
+def shift_estimate(uid):
+    actuals, _ = pay_actuals()
+    item = next((item for item in shifts if item['uid'] == uid), None)
+    if item is None and uid in actuals:
+        item = actuals[uid]['shift']
+    if item is None:
+        raise ValueError('This shift is no longer available.')
+    effective, breaks = worked_roster([item], {uid: actuals[uid]} if uid in actuals else {},
+                                     roster_state['overrides'])
+    weeks = pay_breakdown(effective, settings, breaks, zone(), set())
+    amounts = money_preview(workbook_path(), weeks)
+    if not amounts or any('wages' not in row for row in amounts.values()):
+        return {'message': 'Save your workbook rates to estimate this shift.'}
+    return {'wages': sum(row['wages'] for row in amounts.values())}
+
+
 def set_worked(uid, payload):
     entries = dict(roster_state.get('worked', {}))
     item = next((item for item in shifts if item['uid'] == uid), None)
@@ -803,8 +819,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json({'error': 'Open the app using its localhost address.'}, 403)
         elif self.path == '/':
             self.reply((ROOT / 'index.html').read_bytes(), 'text/html; charset=utf-8')
-        elif self.path == '/ui.js':
-            self.reply((ROOT / 'ui.js').read_bytes(), 'text/javascript; charset=utf-8')
+        elif self.path in ('/ui.js', '/today.js'):
+            self.reply((ROOT / self.path[1:]).read_bytes(), 'text/javascript; charset=utf-8')
         elif self.path in ('/status', '/shifts.ics') and not self.session_access():
             self.json({'error': 'Open Shift Sync from the desktop app or the link printed at startup.'}, 403)
         elif self.path == '/health':
@@ -839,6 +855,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= LIMIT:
                 raise ValueError('The submitted data is missing or larger than 1 MB.')
             payload = json.loads(self.rfile.read(size))
+            if self.path == '/shift-estimate':
+                self.json(shift_estimate(payload['uid']))
+                return
             if self.path == '/native/update-stage':
                 if update_stage is None:
                     raise ValueError('Download and verify an update first.')
