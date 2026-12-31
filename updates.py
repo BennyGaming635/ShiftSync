@@ -1,10 +1,17 @@
+import hashlib
 import json
+import tempfile
+import time
 import re
+from pathlib import Path
+from shutil import rmtree
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-VERSION = '1.3.0'
+from update_bundle import LIMIT, stage
+
+VERSION = '1.4.0'
 REPOSITORY = 'BennyGaming635/ShiftSync'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
@@ -25,15 +32,20 @@ def selected_release(data, current=VERSION):
     asset = next((item for item in data.get('assets', []) if item.get('name') == 'ShiftSync-Setup.exe'), {})
     download = RELEASES + '/download/' + tag + '/ShiftSync-Setup.exe'
     has_installer = asset.get('browser_download_url') == download
+    patch_name = f'ShiftSync-Update-v{current}-to-{tag}.zip'
+    patch_url = RELEASES + '/download/' + tag + '/' + patch_name
+    patch = next((item for item in data.get('assets', [])
+                  if item.get('name') == patch_name and item.get('browser_download_url') == patch_url
+                  and type(item.get('size')) is int and 0 < item['size'] <= LIMIT
+                  and re.fullmatch(r'sha256:[a-f0-9]{64}', item.get('digest') or '')), None)
     note = data.get('body')
     return {'version': tag, 'available': available, 'installer': download if has_installer else '',
+            'patch': ({'url': patch_url, 'size': patch['size'], 'digest': patch['digest'][7:]} if available and patch else None),
             'release': RELEASES + '/tag/' + tag, 'notes': note[:8000] if isinstance(note, str) else ''}
 
 
-def check_release(token):
+def check_release():
     headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'ShiftSync/' + VERSION}
-    if token:
-        headers['Authorization'] = 'Bearer ' + token
     try:
         with urlopen(Request(API, headers=headers), timeout=12) as response:
             location = urlsplit(response.geturl())
@@ -44,8 +56,42 @@ def check_release(token):
                 raise ValueError('The release description is too large.')
         return selected_release(json.loads(raw))
     except HTTPError as error:
-        if error.code in (401, 403, 404):
-            raise ValueError('GitHub release access is needed. Add a read-only token for the private ShiftSync repo in Settings.') from None
+        if error.code == 403:
+            raise ValueError('GitHub temporarily limited update checks. Try again later.') from None
         raise ValueError(f'GitHub could not check for updates (HTTP {error.code}).') from None
     except (URLError, TimeoutError):
         raise ValueError('Shift Sync could not reach GitHub. Try the update check again when online.') from None
+
+
+def download_update(root, release, progress):
+    patch = release['patch']
+    folder = Path(tempfile.mkdtemp(prefix='update-', dir=root))
+    archive = folder / 'update.zip'
+    try:
+        start = time.monotonic()
+        received = 0
+        digest = hashlib.sha256()
+        request = Request(patch['url'], headers={'User-Agent': 'ShiftSync/' + VERSION})
+        with urlopen(request, timeout=25) as response, archive.open('xb') as destination:
+            location = urlsplit(response.geturl())
+            if location.scheme != 'https' or location.hostname not in (
+                    'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'):
+                raise ValueError('GitHub redirected the download to an unexpected address.')
+            while chunk := response.read(256 * 1024):
+                received += len(chunk)
+                if received > patch['size']:
+                    raise ValueError('The update is larger than GitHub reported.')
+                destination.write(chunk)
+                digest.update(chunk)
+                elapsed = time.monotonic() - start
+                eta = round((patch['size'] - received) * elapsed / received) if elapsed >= 1 else None
+                progress(dict(phase='downloading', percent=received * 100 // patch['size'], eta=eta))
+        if received != patch['size'] or digest.hexdigest() != patch['digest']:
+            raise ValueError('The downloaded update did not pass verification.')
+        progress(dict(phase='verifying', percent=100, eta=None))
+        stage(archive, folder, VERSION, release['version'].lstrip('v'))
+        archive.unlink()
+        return folder
+    except BaseException:
+        rmtree(folder, ignore_errors=True)
+        raise
