@@ -1,6 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
 from public_holidays import holiday_windows
+from stores import store_holiday_settings, store_zone
 
 
 def ordered(items):
@@ -163,11 +164,17 @@ def shift_breaks(item, settings, overrides):
 
 
 def pay_breakdown(items, settings, overrides, tz, empty_weeks):
-    holidays = holiday_windows(settings)
+    base_zone = tz
+    windows_by_store = {}
     weeks = defaultdict(lambda: {'inputs': [0] * 11, 'unpaid': 0, 'paid_break': 0})
     for week in empty_weeks:
         weeks[week]
     for item in items:
+        location = item['location']
+        tz = store_zone(settings, location, base_zone)
+        if location not in windows_by_store:
+            windows_by_store[location] = holiday_windows(store_holiday_settings(settings, location))
+        holidays = windows_by_store[location]
         begin = datetime.fromisoformat(item['begin'])
         day = begin.astimezone(tz).date()
         total = duration(item)
