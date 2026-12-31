@@ -28,3 +28,24 @@ def selected_release(data, current=VERSION):
     note = data.get('body')
     return {'version': tag, 'available': available, 'installer': download if has_installer else '',
             'release': RELEASES + '/tag/' + tag, 'notes': note[:8000] if isinstance(note, str) else ''}
+
+
+def check_release(token):
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'ShiftSync/' + VERSION}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    try:
+        with urlopen(Request(API, headers=headers), timeout=12) as response:
+            location = urlsplit(response.geturl())
+            if location.scheme != 'https' or location.netloc != 'api.github.com':
+                raise ValueError('The release service returned an unexpected address.')
+            raw = response.read(512001)
+            if len(raw) > 512000:
+                raise ValueError('The release description is too large.')
+        return selected_release(json.loads(raw))
+    except HTTPError as error:
+        if error.code in (401, 403, 404):
+            raise ValueError('GitHub release access is needed. Add a read-only token for the private ShiftSync repo in Settings.') from None
+        raise ValueError(f'GitHub could not check for updates (HTTP {error.code}).') from None
+    except (URLError, TimeoutError):
+        raise ValueError('Shift Sync could not reach GitHub. Try the update check again when online.') from None
