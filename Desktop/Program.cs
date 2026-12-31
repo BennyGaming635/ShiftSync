@@ -164,6 +164,10 @@ internal sealed partial class ShiftSyncWindow : Form
                 if (installed)
                     SetStartup(root.GetProperty("enabled").GetBoolean());
                 break;
+            case "open-workbook":
+                if (installed)
+                    await OpenPayWorkbook();
+                break;
             case "startup-status":
                 if (installed)
                     Send(new { startup = StartsWithWindows() });

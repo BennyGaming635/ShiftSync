@@ -203,6 +203,24 @@ internal sealed partial class ShiftSyncWindow
         return json.RootElement.Clone();
     }
 
+    private async Task OpenPayWorkbook()
+    {
+        try
+        {
+            var data = await EngineRequest("native/status");
+            var workbook = Path.GetFullPath(data.GetProperty("workbook_path").GetString()!);
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            if (!Path.GetDirectoryName(workbook)!.Equals(downloads, StringComparison.OrdinalIgnoreCase) ||
+                !Path.GetExtension(workbook).Equals(".xlsx", StringComparison.OrdinalIgnoreCase) || !File.Exists(workbook))
+                throw new InvalidOperationException();
+            Process.Start(new ProcessStartInfo(workbook) { UseShellExecute = true });
+        }
+        catch
+        {
+            Send(new { error = "Open the tracker from Downloads or check that Excel is installed." });
+        }
+    }
+
     private async Task TickTray()
     {
         if (ticking || exiting || DateTime.UtcNow < nextStatusCheck)
