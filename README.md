@@ -65,3 +65,6 @@ Use **Enter payslip** in Pay to record a weekly net payment and optional compone
 
 
 When a scheduled MyJob fetch reaches a sign-in page, Shift Sync pauses that source and shows a Windows tray alert. Click the alert or choose **Sign in to MyJob** from the tray or roster page. After signing in, open **My Roster** and choose **Use this roster** to resume background checks.
+
+
+**Settings → App updates** shows the installed version, current release notes and an installer link when a newer release exists. For unattended daily checks of the private repository, save a fine-grained GitHub token scoped to ShiftSync with Contents read permission. Updates are downloaded and installed only when you choose them. The token is encrypted on this PC and can be removed in Settings.
