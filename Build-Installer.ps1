@@ -20,6 +20,11 @@ if ($PreviousPayload) {
     if ($PreviousVersion -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') { throw 'PreviousVersion must be a stable version or a numbered beta version.' }
 }
 $python = Join-Path $build 'venv/Scripts/python.exe'
+$dashboardSources = @('index.html', 'ui.js', 'today.js')
+$dashboardHashes = @{}
+foreach ($file in $dashboardSources) {
+    $dashboardHashes[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/$file").Hash
+}
 
 function Assert-BuildStep($Label) {
     if ($LASTEXITCODE -ne 0) { throw "$Label failed (exit $LASTEXITCODE)." }
@@ -49,6 +54,13 @@ try {
     )
     & $python -m PyInstaller @engineArguments
     Assert-BuildStep 'Engine build'
+    foreach ($file in $dashboardSources) {
+        $sourceHash = (Get-FileHash -LiteralPath "$PSScriptRoot/$file").Hash
+        $engineHash = (Get-FileHash -LiteralPath "$build/python/ShiftSyncEngine/_internal/$file").Hash
+        if ($sourceHash -ne $dashboardHashes[$file] -or $engineHash -ne $dashboardHashes[$file]) {
+            throw "Dashboard source changed or did not match the packaged file: $file. Build from an isolated checkout."
+        }
+    }
     $engineFolder = New-Item -ItemType Directory -Force -Path "$payload/engine"
     Copy-Item -Path "$build/python/ShiftSyncEngine/*" -Destination $engineFolder.FullName -Recurse -Force
     $desktopArguments = @(
