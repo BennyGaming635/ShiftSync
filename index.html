@@ -66,6 +66,11 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <p id="payEmpty"></p><p id="excelStatus"></p><p class="muted">Paid breaks count toward paid hours. Holidays and weekends take precedence over late-night categories. Enter overtime adjustments in Excel.</p>
       <p id="holidayCoverage" class="muted"></p>
     </section>
+    <section class="card">
+      <div class="section-head"><div><h2>Dollar breakdown</h2><p>Estimates in AUD from your workbook’s saved rates and inputs.</p></div><label class="year-filter">Week <select id="amountWeek"></select></label></div>
+      <div class="table"><table id="amountTable"><thead><tr><th>Category</th><th>Estimate</th></tr></thead><tbody></tbody></table></div>
+      <p id="amountStatus"></p>
+    </section>
     <section class="card"><details class="options"><summary>Public holidays <span id="holidayPlace" class="badge"></span></summary>
       <div class="section-head"><p id="holidayRange"></p><div class="actions"><label class="year-filter">Year <select id="holidayYear"></select></label><button id="refreshHolidays">Check for updates</button></div></div>
       <p id="holidayUpdate"></p>
