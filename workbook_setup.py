@@ -21,7 +21,12 @@ def create_tracker(directory, template):
         target = directory / name
         try:
             with target.open('xb') as file:
-                file.write(content)
+                try:
+                    file.write(content)
+                except OSError:
+                    file.close()
+                    target.unlink(missing_ok=True)
+                    raise
         except FileExistsError:
             continue
         return target
