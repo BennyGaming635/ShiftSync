@@ -132,12 +132,13 @@ internal sealed partial class ShiftSyncWindow : Form
         Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == "https";
 
     private static bool IsPortal(string? value) =>
-        IsHttps(value) && new Uri(value!).IdnHost == "myrestaurant.mcdonalds.com.au";
+        IsHttps(value) && new Uri(value!) is { UserInfo.Length: 0, Port: 443 } url &&
+        url.IdnHost is "myrestaurant.mcdonalds.com.au" or "myrestaurant.mcdonalds.co.nz";
 
     private static bool IsSignIn(Uri? url) =>
         url is not null && (url.IdnHost == "login.microsoftonline.com" ||
         url.IdnHost == "login.live.com" ||
-        (url.IdnHost == "myrestaurant.mcdonalds.com.au" && url.AbsolutePath.StartsWith("/GlobalAuthentication/Login", StringComparison.OrdinalIgnoreCase)));
+        (IsPortal(url.AbsoluteUri) && url.AbsolutePath.StartsWith("/GlobalAuthentication/Login", StringComparison.OrdinalIgnoreCase)));
 
     private bool IsDashboard(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var url) &&
@@ -203,7 +204,8 @@ internal sealed partial class ShiftSyncWindow : Form
         PositionPopup();
         popup.Show();
         popup.BringToFront();
-        if (!IsHttps(roster.Source?.AbsoluteUri))
+        if (!IsHttps(roster.Source?.AbsoluteUri) ||
+            (IsPortal(roster.Source?.AbsoluteUri) && roster.Source!.IdnHost != new Uri(url!).IdnHost))
             roster.Source = new Uri(url!);
         roster.Focus();
     }
@@ -239,8 +241,10 @@ internal sealed partial class ShiftSyncWindow : Form
                 await RosterNeedsAttention("Open MyJob to sign in again.", background, IsSignIn(roster.Source));
                 return;
             }
-            const string read = "location.hostname === 'myrestaurant.mcdonalds.com.au' && " +
-                "/^\\s*My Roster\\s*$/im.test(document.body?.innerText || '') ? document.body.innerText : null";
+            const string read = """
+                ['myrestaurant.mcdonalds.com.au','myrestaurant.mcdonalds.co.nz'].includes(location.hostname)
+                && /^\s*My Roster\s*$/im.test(document.body?.innerText || '') ? document.body.innerText : null
+                """;
             var text = JsonSerializer.Deserialize<string>(await roster.ExecuteScriptAsync(read));
             if (text is null)
                 await RosterNeedsAttention("Go to My Roster before syncing.", background);
@@ -268,6 +272,7 @@ internal sealed partial class ShiftSyncWindow : Form
 
     private const string PunchScript = """
         (() => {
+          if (!['myrestaurant.mcdonalds.com.au','myrestaurant.mcdonalds.co.nz'].includes(location.hostname)) return null;
           if (!/^\s*My Time Punches\s*$/im.test(document.body?.innerText || '')) return null;
           const table = [...document.querySelectorAll('table')].find(t =>
             [...(t.rows[0]?.cells || [])].map(c => c.innerText.trim().toLowerCase()).join('|') === 'day|rostered|actual');

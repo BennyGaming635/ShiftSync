@@ -139,7 +139,11 @@ def shift_breaks(item, settings, overrides):
         roster_meals = [item['unpaid']] if item['unpaid'] else []
     meal_count = int(total >= 300)
     rest_count = int(total >= 240)
-    if total >= 540:
+    country = store_holiday_settings(settings, item['location']).get('jurisdiction')
+    if country == 'NZ':
+        meal_count = int(total > 240) + int(total > 720)
+        rest_count = sum(total >= threshold for threshold in (120, 361, 600, 841))
+    elif total >= 540:
         two_meals = (len(roster_meals) >= 2 if roster_meals is not None
                      else settings['long_shift'] == 'two_meals')
         meal_count, rest_count = (2, 1) if two_meals else (1, 2)

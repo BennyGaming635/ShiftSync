@@ -81,7 +81,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <p id="holidayCoverage" class="muted"></p>
     </section>
     <section class="card">
-      <div class="section-head"><div><h2>Dollar breakdown</h2><p>Estimates in AUD from your workbook’s saved rates and inputs.</p></div><label class="year-filter">Week <select id="amountWeek"></select></label></div>
+      <div class="section-head"><div><h2>Dollar breakdown</h2><p id="payCurrency"></p></div><label class="year-filter">Week <select id="amountWeek"></select></label></div>
       <div class="table"><table id="amountTable"><thead><tr><th>Category</th><th>Estimate</th></tr></thead><tbody></tbody></table></div>
       <p id="amountStatus"></p>
       <div class="section-head"><h3>Payslip reconciliation</h3><button id="openPayslip">Enter payslip</button></div>
@@ -214,7 +214,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
     <div class="fields"><label>Actual start <input name="begin" type="datetime-local" required></label>
     <label>Actual finish <input name="end" type="datetime-local" required></label></div>
     <div id="workedBreakRows"></div><p id="workedError" role="status" class="error"></p>
-    <div class="dialog-foot"><div class="actions"><button id="addWorkedBreak" type="button">Add break</button><button id="resetWorked" type="button">Use rostered hours</button></div><button class="primary">Save worked hours</button></div>
+    <div class="dialog-foot"><div class="actions"><button id="addWorkedBreak" type="button">Add break</button><button id="resetWorked" type="button">Clear worked edit</button></div><button class="primary">Save worked hours</button></div>
   </form>
 </dialog>
 <dialog id="breakDialog">

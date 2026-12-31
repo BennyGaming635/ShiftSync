@@ -42,31 +42,44 @@ DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
-               roster_page='', punches_page='', stores={}, tracker_file='')
+               roster_page='', punches_page='', stores={}, tracker_file='', country='AU', country_profiles={},
+               nz_observation='observed')
+COUNTRY_OPTIONS = {
+    'AU': dict(url=DEFAULT['url'], zone='Australia/Adelaide', jurisdiction='SA', name='Work Shifts'),
+    'NZ': dict(url='https://myrestaurant.mcdonalds.co.nz/', zone='Pacific/Auckland', jurisdiction='NZ', name='Work Shifts NZ'),
+}
+PROFILE_FIELDS = ('url', 'zone', 'jurisdiction', 'name', 'holiday_areas', 'holiday', 'feed', 'excel',
+                  'calendar', 'tracker_file', 'stores', 'roster_page', 'punches_page', 'nz_observation')
 state_path = DATA / 'settings.dpapi'
-roster_path = DATA / 'roster.dpapi'
-history_path = DATA / 'history.dpapi'
 holiday_path = DATA / 'official-holidays.dpapi'
-reminded_path = DATA / 'combo-reminders.dpapi'
 apple_path = DATA / 'apple.dpapi'
-payslips_path = DATA / 'payslips.dpapi'
 update_token_path = DATA / 'github-updates.dpapi'
 update_token = read_private(update_token_path, '')
-payslips = read_private(payslips_path, {})
 saved_settings = read_private(state_path, {}, DATA / 'settings.json')
 settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
-roster_state = read_private(roster_path, None)
-if roster_state is None:
-    old_shifts = DATA / 'shifts.dpapi'
-    roster_state = dict(shifts=read_private(old_shifts, [], DATA / 'shifts.json'),
-                        cancelled={}, alerts=[], overrides={}, weeks=[], owner=uuid4().hex)
-    write_private(roster_path, roster_state)
-    old_shifts.unlink(missing_ok=True)
-shifts = roster_state['shifts']
-history = read_private(history_path, dict(entries=[], successes={}, results={}))
+
+
+def load_country_data(country):
+    root = DATA if country == 'AU' else DATA / 'nz'
+    root.mkdir(exist_ok=True)
+    roster = root / 'roster.dpapi'
+    state = read_private(roster, None)
+    if state is None:
+        old_shifts = root / 'shifts.dpapi'
+        state = dict(shifts=read_private(old_shifts, [], root / 'shifts.json'), cancelled={},
+                     alerts=[], overrides={}, weeks=[], owner=uuid4().hex)
+        write_private(roster, state)
+        old_shifts.unlink(missing_ok=True)
+    log = root / 'history.dpapi'
+    payslip = root / 'payslips.dpapi'
+    reminder = root / 'combo-reminders.dpapi'
+    return (roster, state, state['shifts'], log, read_private(log, dict(entries=[], successes={}, results={})),
+            payslip, read_private(payslip, {}), reminder, read_private(reminder, {}))
+
+
+roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = load_country_data(settings['country'])
 holiday_cache = read_private(holiday_path, {})
 use_official_updates(holiday_cache)
-reminded = read_private(reminded_path, {})
 apple = read_private(apple_path, None)
 next_poll = 0
 next_holiday_check = 0
@@ -81,6 +94,25 @@ stop_server = False
 
 def zone():
     return ZoneInfo(settings['zone'])
+
+
+def switch_country(country):
+    global settings, roster_path, roster_state, shifts, history_path, history
+    global payslips_path, payslips, reminded_path, reminded, next_poll
+    if country not in COUNTRY_OPTIONS:
+        raise ValueError('Choose Australia or New Zealand.')
+    old = settings['country']
+    if old == country:
+        return
+    profiles = settings['country_profiles'] | {old: {key: settings[key] for key in PROFILE_FIELDS}}
+    updated = (settings | {key: DEFAULT[key] for key in PROFILE_FIELDS}
+               | COUNTRY_OPTIONS[country] | profiles.get(country, {})
+               | {'country': country, 'country_profiles': profiles})
+    data = load_country_data(country)
+    write_private(state_path, updated)
+    settings = updated
+    roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = data
+    next_poll = time.monotonic()
 
 
 def local_datetime(day, value, tz=None):
@@ -330,18 +362,21 @@ def save_punches(payload):
     return summary
 
 def workbook_path():
-    return tracker_path(BOOK, settings['tracker_file'])
+    default = BOOK if settings['country'] == 'AU' else BOOK.with_name('Shift Sync Weekly Pay NZ.xlsx')
+    return tracker_path(default, settings['tracker_file'])
 
 
 def setup_workbook(choice):
+    nz = settings['country'] == 'NZ'
     if choice == 'simple':
         if not settings['tracker_file'] or not workbook_path().is_file():
-            path = create_tracker(BOOK.parent, ROOT / 'templates' / 'weekly-pay.xlsx')
+            path = create_tracker(BOOK.parent, ROOT / 'templates' / ('weekly-pay-nz.xlsx' if nz else 'weekly-pay.xlsx'),
+                                  'Shift Sync Weekly Pay NZ' if nz else 'Shift Sync Weekly Pay')
         else:
             path = workbook_path()
         updated = {**settings, 'tracker_file': path.name}
     elif choice == 'existing':
-        if not BOOK.is_file():
+        if nz or not BOOK.is_file():
             raise ValueError('The existing Downloads pay tracker was not found. You can create a simple tracker instead.')
         updated = {**settings, 'tracker_file': ''}
     else:
@@ -544,7 +579,7 @@ def save_roster_page(url):
 
 def valid_portal(url):
     page = urlparse(url)
-    return page.scheme == 'https' and page.hostname == 'myrestaurant.mcdonalds.com.au' and not (
+    return page.scheme == 'https' and page.hostname in ('myrestaurant.mcdonalds.com.au', 'myrestaurant.mcdonalds.co.nz') and not (
         page.username or page.password or page.port not in (None, 443))
 
 
@@ -610,7 +645,10 @@ def save_store(name, profile):
     if profile is None:
         stores.pop(store_key(name), None)
     else:
-        stores[store_key(name)] = validate_store(name, profile)
+        valid = validate_store(name, profile)
+        if valid['jurisdiction'] and (valid['jurisdiction'] == 'NZ') != (settings['country'] == 'NZ'):
+            raise ValueError('Choose a local holiday region within the current country profile.')
+        stores[store_key(name)] = valid
     updated = {**settings, 'stores': stores}
     write_private(state_path, updated)
     settings.update(updated)
@@ -641,7 +679,7 @@ def status():
     except ValueError as error:
         weeks = {}
         pay_error = str(error)
-    public = {key: value for key, value in settings.items() if key not in ('roster_page', 'punches_page')}
+    public = {key: value for key, value in settings.items() if key not in ('roster_page', 'punches_page', 'country_profiles')}
     public['feed'] = ''
     cards = []
     combos = combo_notes(shifts, zone())
@@ -664,9 +702,11 @@ def status():
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
+                currency='NZD' if settings['country'] == 'NZ' else 'AUD',
                 workbook=workbook_path().name, workbook_ready=workbook_path().is_file(),
                 holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
-                holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
+                holiday_regions=AREAS, jurisdictions={key: value for key, value in JURISDICTIONS.items()
+                                                     if (key == 'NZ') == (settings['country'] == 'NZ')},
                 punches=sum(len(entries) for entries in roster_state.get('punch_weeks', {}).values()),
                 punch_review=[{**worked_card(entry), 'location': entry['shift']['location']} for entry in punch_review],
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
@@ -798,17 +838,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
-                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in ('roster_page', 'punches_page', 'stores', 'tracker_file')}
+                updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in (
+                    'roster_page', 'punches_page', 'stores', 'tracker_file', 'country', 'country_profiles')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 url = urlparse(updated['url'])
-                if url.scheme != 'https' or url.hostname != 'myrestaurant.mcdonalds.com.au' or url.username or url.password:
-                    raise ValueError('Enter your HTTPS MyJob page on myrestaurant.mcdonalds.com.au.')
+                if not valid_portal(updated['url']):
+                    raise ValueError('Enter an HTTPS MyJob page on the Australian or New Zealand McDonald’s portal.')
                 if updated['feed'] and urlparse(updated['feed']).scheme != 'https':
                     raise ValueError('Use an HTTPS or webcal shift feed URL.')
                 ZoneInfo(updated['zone'])
                 custom_holidays(updated['holiday'])
                 code = updated['jurisdiction']
+                if (code == 'NZ') != (updated['country'] == 'NZ') or updated['nz_observation'] not in ('actual', 'observed'):
+                    raise ValueError('Choose a holiday region and observance for the selected country.')
                 areas = updated['holiday_areas']
                 if code not in JURISDICTIONS or not isinstance(areas, list) or any(area not in AREAS[code] for area in areas):
                     raise ValueError('Choose a valid state or territory and its local holiday areas.')
@@ -868,6 +911,8 @@ class Handler(BaseHTTPRequestHandler):
                 record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
             elif self.path == '/setup-workbook':
                 setup_workbook(payload.get('choice'))
+            elif self.path == '/country':
+                switch_country(payload.get('country'))
             elif self.path == '/check-updates':
                 start_update_check()
             elif self.path == '/update-token':

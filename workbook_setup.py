@@ -13,11 +13,11 @@ def tracker_path(default, choice):
     return default.parent / name
 
 
-def create_tracker(directory, template):
+def create_tracker(directory, template, stem='Shift Sync Weekly Pay'):
     directory.mkdir(parents=True, exist_ok=True)
     content = template.read_bytes()
     for index in range(1, 1000):
-        name = FILENAME if index == 1 else f'Shift Sync Weekly Pay ({index}).xlsx'
+        name = f'{stem}.xlsx' if index == 1 else f'{stem} ({index}).xlsx'
         target = directory / name
         try:
             with target.open('xb') as file:

@@ -33,8 +33,10 @@ function makeRows(id, entries) {
     return row;
   }));
 }
-const aud = new Intl.NumberFormat('en-AU', {style:'currency', currency:'AUD'});
-function currency(value) { return aud.format(value / 100); }
+function currency(value) {
+  const code = current.currency || 'AUD';
+  return new Intl.NumberFormat(code === 'NZD' ? 'en-NZ' : 'en-AU', {style:'currency', currency:code}).format(value / 100);
+}
 function renderUpdates(update) {
   if (!update) return;
   put('versionStatus', 'Installed ' + update.current + '. ' + (update.checking ? 'Checking GitHub…' :
@@ -200,6 +202,9 @@ function render(data) {
   el('myjobSignIn').hidden = !data.myjob_sign_in;
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
   put('excelStatus', data.workbook + ' in Downloads' + (data.results.excel ? ' · ' + data.results.excel : ''));
+  put('payCurrency', 'Estimates in ' + data.currency + ' from your workbook’s saved rates and inputs.');
+  el('setupExistingWorkbook').hidden = data.settings.country === 'NZ';
+  el('refreshHolidays').hidden = data.settings.country === 'NZ';
   put('setupWorkbookStatus', data.workbook_ready ? 'Current tracker: ' + data.workbook : 'No tracker is ready. Create a simple workbook or keep the existing one when available.');
   el('setupOpenWorkbook').disabled = !data.workbook_ready || !desktop;
   el('openPayWorkbook').disabled = !data.workbook_ready || !desktop;
@@ -212,7 +217,7 @@ function render(data) {
   put('calendarName', data.settings.name);
   put('feedStatus', data.feed_saved ? 'A private feed is saved.' : 'No private feed saved.');
   put('setupCalendar', data.connected ? 'Apple Calendar connected.' : 'You can connect now or later.');
-  if (data.successes.roster) put('setupRoster', data.results.roster);
+  put('setupRoster', data.successes.roster ? data.results.roster : 'Sign in, open My Roster, then select Import this page.');
   el('forgetApple').hidden = !data.connected;
   el('empty').hidden = data.shifts.length > 0;
   el('shiftTable').hidden = !data.shifts.length;
