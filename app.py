@@ -23,6 +23,7 @@ from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
+from myjob_session import session_message, sign_in_required
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -365,8 +366,10 @@ def record(destination, message, success):
     timestamp = datetime.now(timezone.utc).isoformat()
     entries = [dict(destination=destination, message=message, success=success, time=timestamp)]
     successes = {**history['successes'], **({destination: timestamp} if success else {})}
-    updated = dict(entries=(entries + history['entries'])[:100], successes=successes,
+    updated = dict(history, entries=(entries + history['entries'])[:100], successes=successes,
                    results={**history['results'], destination: message})
+    if destination == 'roster' and success:
+        updated['myjob_sign_in'] = False
     write_private(history_path, updated)
     history = updated
 
@@ -688,7 +691,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(dict(ok=True))
                 return
             if self.path == '/native/roster-error':
-                record('roster', 'MyJob needs your sign-in. Open Shift Sync and go to My Roster.', False)
+                needed = sign_in_required(history.get('myjob_sign_in', False), payload.get('sign_in', False))
+                last = history['entries'][0] if history['entries'] else {}
+                if last.get('message') != session_message(needed) or history.get('myjob_sign_in') != needed:
+                    history['myjob_sign_in'] = needed
+                    record('roster', session_message(needed), False)
                 self.json(dict(ok=True))
                 return
             if self.path == '/settings':
