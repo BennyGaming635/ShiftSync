@@ -31,3 +31,18 @@ def validate_breaks(entries, duration):
     if sum(entry['minutes'] for entry in ordered if not entry['paid']) >= duration:
         raise ValueError('Unpaid breaks must leave some paid time in the shift.')
     return [{key: entry[key] for key in ('after', 'minutes', 'paid')} for entry in ordered]
+
+
+def worked_entry(item, payload, zone, now=None):
+    now = now or datetime.now(timezone.utc)
+    begin = worked_time(payload.get('begin'), zone)
+    end = worked_time(payload.get('end'), zone)
+    if datetime.fromisoformat(item['begin']) > now or end > now:
+        raise ValueError('Worked hours can only be recorded for shifts that have already happened.')
+    duration = (end - begin) // timedelta(minutes=1)
+    if not 0 < duration <= 1440:
+        raise ValueError('A worked shift must last between 1 minute and 24 hours.')
+    if abs((begin - datetime.fromisoformat(item['begin'])).total_seconds()) > 86400:
+        raise ValueError('The worked start must be within 24 hours of the scheduled start.')
+    return {'shift': {**item, 'begin': begin.isoformat(), 'end': end.isoformat()},
+            'breaks': validate_breaks(payload.get('entries'), duration)}
