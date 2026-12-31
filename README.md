@@ -53,3 +53,6 @@ For the Windows installer, use Python, the .NET SDK, Inno Setup and the Microsof
 ### Worked shifts
 
 Use **Worked hours** on a past shift to enter the actual start, finish and paid or unpaid breaks. The Pay preview and Excel export use those edits. Apple Calendar and roster reminders continue to use the scheduled shift. Use **Use rostered hours** to clear a worked entry. Existing workbook weeks marked paid or manually maintained retain their protections.
+
+
+Use **Store** beside a roster row to save its street address, time zone and regional holiday selections. Calendar locations use the saved address. Pay uses the store’s holiday windows when a jurisdiction is selected. Refresh the roster after changing a time zone so scheduled times are read again in that zone.
