@@ -70,6 +70,9 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <div class="section-head"><div><h2>Dollar breakdown</h2><p>Estimates in AUD from your workbook’s saved rates and inputs.</p></div><label class="year-filter">Week <select id="amountWeek"></select></label></div>
       <div class="table"><table id="amountTable"><thead><tr><th>Category</th><th>Estimate</th></tr></thead><tbody></tbody></table></div>
       <p id="amountStatus"></p>
+      <div class="section-head"><h3>Payslip reconciliation</h3><button id="openPayslip">Enter payslip</button></div>
+      <div class="table"><table id="payslipTable"><thead><tr><th>Category</th><th>Estimate</th><th>Payslip</th><th>Difference</th></tr></thead><tbody></tbody></table></div>
+      <p id="payslipStatus"></p>
     </section>
     <section class="card"><details class="options"><summary>Public holidays <span id="holidayPlace" class="badge"></span></summary>
       <div class="section-head"><p id="holidayRange"></p><div class="actions"><label class="year-filter">Year <select id="holidayYear"></select></label><button id="refreshHolidays">Check for updates</button></div></div>
@@ -153,6 +156,21 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
   <label>Or paste CSV or My Roster text <textarea id="importText" placeholder="date,start,end,break_minutes"></textarea></label>
   <p>For CSV, use YYYY-MM-DD dates and 24-hour times. Columns can include id, title, location, break_minutes and notes.</p>
   <p id="importError" class="error" role="status"></p><button id="importButton" class="primary">Import roster</button>
+</dialog>
+<dialog id="payslipDialog">
+  <div class="section-head"><h2>Enter payslip</h2><button data-close="payslipDialog">Close</button></div>
+  <form id="payslipForm">
+    <div class="fields"><label>Week starting <input name="week" type="date" required></label><label>Pay date <input name="paid_on" type="date"></label>
+      <label>Ordinary wages ($) <input name="ordinary" type="number" min="0" step="0.01"></label>
+      <label>Penalty wages ($) <input name="penalties" type="number" min="0" step="0.01"></label>
+      <label>Allowances ($) <input name="allowances" type="number" min="0" step="0.01"></label>
+      <label>Tax and other deductions ($) <input name="deductions" type="number" min="0" step="0.01"></label>
+      <label>Net pay received ($) <input name="net" type="number" min="0" step="0.01" required></label>
+    </div>
+    <p>Leave components blank if your payslip uses different groupings. Penalty wages are the full amounts paid for penalty hours.</p>
+    <p id="payslipError" class="error" role="status"></p>
+    <div class="actions"><button id="removePayslip" type="button">Clear record</button><button class="primary">Save payslip</button></div>
+  </form>
 </dialog>
 <dialog id="storeDialog">
   <div class="section-head"><h2>Store settings</h2><button data-close="storeDialog">Close</button></div>

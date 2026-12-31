@@ -22,6 +22,7 @@ from worked import validate_breaks, worked_entry, worked_roster
 from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
+from payslips import compare_payslip, validate_payslip
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -44,6 +45,8 @@ history_path = DATA / 'history.dpapi'
 holiday_path = DATA / 'official-holidays.dpapi'
 reminded_path = DATA / 'combo-reminders.dpapi'
 apple_path = DATA / 'apple.dpapi'
+payslips_path = DATA / 'payslips.dpapi'
+payslips = read_private(payslips_path, {})
 saved_settings = read_private(state_path, {}, DATA / 'settings.json')
 settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
 roster_state = read_private(roster_path, None)
@@ -525,6 +528,17 @@ def save_store(name, profile):
     settings.update(updated)
 
 
+def save_payslip(week, payload):
+    updated = dict(payslips)
+    if payload is None:
+        updated.pop(week, None)
+    else:
+        updated[week] = validate_payslip(week, payload)
+    write_private(payslips_path, updated)
+    payslips.clear()
+    payslips.update(updated)
+
+
 def worked_card(entry):
     if entry is None:
         return None
@@ -555,8 +569,10 @@ def status():
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
                       'combo': combos.get(item['uid'], ''),
                       'worked': worked_card(actuals.get(item['uid']))})
-    return dict(settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
-                shifts=cards, weeks=weeks, pay_amounts=money_preview(workbook_path(), weeks), pay_error=pay_error, results=history['results'],
+    amounts = money_preview(workbook_path(), weeks)
+    reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
+    return dict(reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
+                shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
@@ -733,6 +749,8 @@ class Handler(BaseHTTPRequestHandler):
                 run_destination('calendar', push_calendar, raise_on_failure=True)
             elif self.path == '/store':
                 save_store(payload['name'], payload.get('profile'))
+            elif self.path == '/payslip':
+                save_payslip(payload['week'], payload.get('actual'))
             elif self.path == '/worked':
                 set_worked(payload['uid'], payload.get('actual'))
             elif self.path == '/breaks':

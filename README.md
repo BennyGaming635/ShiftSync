@@ -59,3 +59,6 @@ Use **Store** beside a roster row to save its street address, time zone and regi
 
 
 **Pay → Dollar breakdown** uses saved hourly rates for the relevant week, along with the workbook’s allowances and deductions. It shows category amounts and estimated gross and net pay before writing to Excel. Save rate changes in Excel before viewing the preview. Overtime rates remain available in the workbook for manual adjustments.
+
+
+Use **Enter payslip** in Pay to record a weekly net payment and optional components. The comparison highlights differences in ordinary wages, penalty wages, allowances and deductions. Payslips stay encrypted on the PC and do not overwrite the workbook’s input cells.
