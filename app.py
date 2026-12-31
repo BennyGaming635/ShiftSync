@@ -504,6 +504,13 @@ def pull(*, manual=False):
         update_outputs()
 
 
+def worked_card(entry):
+    if entry is None:
+        return None
+    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(zone()).isoformat()
+                for key in ('begin', 'end')}, 'breaks': entry['breaks']}
+
+
 def status():
     try:
         weeks = pay_weeks()
@@ -515,12 +522,18 @@ def status():
     public['feed'] = ''
     cards = []
     combos = combo_notes(shifts, zone())
-    for item in shifts:
+    actuals = roster_state.get('worked', {})
+    display_shifts = {item['uid']: item for item in shifts}
+    for uid, entry in actuals.items():
+        if uid not in display_shifts:
+            display_shifts[uid] = {**entry['shift'], 'retired': True}
+    for item in sorted(display_shifts.values(), key=lambda entry: entry['begin']):
         breaks, label = shift_breaks(item, settings, roster_state['overrides'])
         cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(zone()).isoformat()
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
-                      'combo': combos.get(item['uid'], '')})
+                      'combo': combos.get(item['uid'], ''),
+                      'worked': worked_card(actuals.get(item['uid']))})
     return dict(settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
