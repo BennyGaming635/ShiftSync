@@ -579,7 +579,7 @@ def status():
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
-                holiday_refreshing=holiday_job is not None)
+                holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
 
 def set_worked(uid, payload):
@@ -644,7 +644,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/native/status' and self.native_access():
             self.json(dict(successes=history['successes'], results=history['results'],
                            interval=settings['interval'], feed=bool(settings['feed']),
-                           roster_page=settings['roster_page'], alerts=settings['alerts'],
+                           roster_page=settings['roster_page'], portal=settings['url'], alerts=settings['alerts'],
+                           myjob_sign_in=history.get('myjob_sign_in', False),
                            changes=[{'id': alert['id'], 'kind': alert['kind']}
                                     for alert in roster_state['alerts'] if not alert['read']]))
         elif self.path == '/shifts.ics':
