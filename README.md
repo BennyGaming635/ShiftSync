@@ -56,3 +56,6 @@ Use **Worked hours** on a past shift to enter the actual start, finish and paid 
 
 
 Use **Store** beside a roster row to save its street address, time zone and regional holiday selections. Calendar locations use the saved address. Pay uses the store’s holiday windows when a jurisdiction is selected. Refresh the roster after changing a time zone so scheduled times are read again in that zone.
+
+
+**Pay → Dollar breakdown** uses saved hourly rates for the relevant week, along with the workbook’s allowances and deductions. It shows category amounts and estimated gross and net pay before writing to Excel. Save rate changes in Excel before viewing the preview. Overtime rates remain available in the workbook for manual adjustments.
