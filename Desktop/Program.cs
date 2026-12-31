@@ -155,14 +155,7 @@ internal sealed partial class ShiftSyncWindow : Form
         {
             case "show":
                 var url = root.GetProperty("url").GetString();
-                if (!IsPortal(url))
-                    return;
-                PositionPopup();
-                popup.Show();
-                popup.BringToFront();
-                if (!IsHttps(roster.Source?.AbsoluteUri))
-                    roster.Source = new Uri(url!);
-                roster.Focus();
+                OpenRosterPopup(url);
                 break;
             case "pull":
                 await ReadRoster(true);
@@ -192,6 +185,19 @@ internal sealed partial class ShiftSyncWindow : Form
                 }
                 break;
         }
+    }
+
+    private void OpenRosterPopup(string? url)
+    {
+        if (!IsPortal(url) || roster.CoreWebView2 is null)
+            return;
+        ShowDashboard();
+        PositionPopup();
+        popup.Show();
+        popup.BringToFront();
+        if (!IsHttps(roster.Source?.AbsoluteUri))
+            roster.Source = new Uri(url!);
+        roster.Focus();
     }
 
     private void PositionPopup()
