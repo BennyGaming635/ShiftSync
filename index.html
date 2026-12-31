@@ -155,6 +155,12 @@ h1,h2,h3{text-wrap:balance}
   </section>
 </div>
 </div>
+<dialog id="syncPreviewDialog" aria-labelledby="syncPreviewTitle">
+  <div class="section-head"><h2 id="syncPreviewTitle">Sync preview</h2><button data-close="syncPreviewDialog">Close</button></div>
+  <p id="syncPreviewStatus" role="status"></p>
+  <div class="table"><table id="syncPreviewTable" hidden><thead><tr><th>Action</th><th>Item</th><th>Details</th></tr></thead><tbody></tbody></table></div>
+  <div class="dialog-foot"><button id="confirmSyncPreview" class="primary" disabled>Apply changes</button></div>
+</dialog>
 <dialog id="resolvePunchDialog" aria-labelledby="resolvePunchTitle">
   <div class="section-head"><h2 id="resolvePunchTitle">Review punch</h2><button data-close="resolvePunchDialog">Close</button></div>
   <p id="resolvePunchInfo"></p>
