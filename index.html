@@ -132,6 +132,14 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
       <label>Private roster feed <input name="feed" placeholder="HTTPS or webcal URL" autocomplete="off"></label>
       <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
     </details>
+    <details class="options"><summary>App updates</summary>
+      <p id="versionStatus"></p><p id="releaseNotes" class="shift-details"></p>
+      <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><a id="installUpdate" class="button" target="_blank" rel="noopener" hidden>Download installer</a></div>
+      <label>GitHub token for private update checks <input id="updateToken" type="password" autocomplete="off"></label>
+      <p>Use a fine-grained token scoped to ShiftSync with Contents read access.</p>
+      <div class="actions"><button id="saveUpdateToken" type="button">Save update token</button><button id="forgetUpdateToken" type="button">Forget update token</button></div>
+      <p id="updateError" class="error" role="status"></p>
+    </details>
     <p id="settingsError" role="status" class="error"></p>
     <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button></div>
   </form>
