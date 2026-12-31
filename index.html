@@ -200,7 +200,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 <dialog id="shiftPanel" aria-labelledby="shiftPanelTitle">
   <div class="section-head"><h2 id="shiftPanelTitle">Shift details</h2><button data-close="shiftPanel">Close</button></div>
   <p id="shiftPanelStore"></p>
-  <div class="shift-panel-grid"><section class="card"><h3>Rostered</h3><p id="shiftPanelRoster"></p><p id="shiftPanelBreaks"></p></section><section class="card"><h3>Worked</h3><p id="shiftPanelWorked"></p><p id="shiftPanelWorkedBreaks"></p></section></div>
+  <div class="shift-panel-grid"><section class="card"><h3>Rostered</h3><p id="shiftPanelRoster"></p><p id="shiftPanelBreaks"></p></section><section class="card"><h3>Worked</h3><p id="shiftPanelWorked"></p><p id="shiftPanelClockSource"></p><p id="shiftPanelWorkedBreaks"></p><p id="shiftPanelBreakSource"></p></section></div>
   <p id="shiftPanelNotes" class="shift-panel-notes"></p><p id="shiftPanelPay" role="status"></p>
   <div class="dialog-foot"><button id="shiftPanelEditBreak">Edit rostered breaks</button><button id="shiftPanelEditWorked">Edit worked hours</button><button id="shiftPanelLogBreaks" class="primary">Log breaks</button></div>
 </dialog>
@@ -268,6 +268,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
     <label id="nzObservationOption" hidden>Weekend public holidays <select name="nz_observation"><option value="observed">Use observed weekday</option><option value="actual">Use actual weekend date</option></select></label>
     <label>Extra public holidays <textarea name="holiday" placeholder="YYYY-MM-DD or YYYY-MM-DD 19:00-24:00"></textarea></label>
     <label><input type="checkbox" name="alerts"> Show Windows alerts for roster changes</label>
+    <label><input type="checkbox" name="work_review_reminders"> Remind me once after a shift that needs review</label>
     <label><input type="checkbox" name="combo_reminders"> Remind me before the first segment of a combo shift</label>
     <label>Combo reminder lead time (minutes) <input name="combo_lead" type="number" min="5" max="240" required></label>
     <label id="holidayRefreshOption"><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>

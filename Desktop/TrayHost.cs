@@ -13,6 +13,11 @@ internal sealed partial class ShiftSyncWindow
     private readonly HttpClient engineHttp = new() { Timeout = TimeSpan.FromSeconds(105) };
     private readonly System.Windows.Forms.Timer trayTimer = new() { Interval = 5000 };
     private readonly ToolStripMenuItem lastSync = new("Last successful sync") { Enabled = false };
+    private readonly ToolStripMenuItem breakTimer = new("Start break") { Enabled = false };
+    private readonly ToolStripMenuItem cancelBreakTimer = new("Discard running timer") { Visible = false };
+    private bool timingBreak;
+    private bool timerRequestActive;
+    private string? notificationReviewShift;
     private readonly ToolStripMenuItem startup = new("Start with Windows");
     private Process? engine;
     private string? dashboardSession;
@@ -37,19 +42,39 @@ internal sealed partial class ShiftSyncWindow
             refreshRequested = true;
             nextStatusCheck = DateTime.MinValue;
         });
+        menu.Items.Add(breakTimer);
+        menu.Items.Add(cancelBreakTimer);
+        breakTimer.Click += async (_, _) => await ChangeBreakTimer(timingBreak ? "end" : "start");
+        cancelBreakTimer.Click += async (_, _) => await ChangeBreakTimer("cancel");
         menu.Items.Add(lastSync);
         menu.Items.Add(myJobShortcut);
         myJobShortcut.Click += (_, _) => OpenRosterPopup(savedPortal);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         startup.Click += (_, _) => SetStartup(!StartsWithWindows());
-        menu.Opening += (_, _) => startup.Checked = StartsWithWindows();
+        menu.Opening += async (_, _) =>
+        {
+            startup.Checked = StartsWithWindows();
+            try
+            {
+                var info = await EngineRequest("native/status");
+                UpdateBreakTimer(info.GetProperty("break_timer"));
+            }
+            catch { }
+        };
         menu.Items.Add("Quit", null, async (_, _) => await Quit());
         notifications.ContextMenuStrip = menu;
         notifications.DoubleClick += (_, _) => ShowDashboard();
         notifications.BalloonTipClicked += (_, _) =>
         {
-            if (signInNeeded) OpenRosterPopup(savedPortal);
+            if (notificationReviewShift is { } uid)
+            {
+                notificationReviewShift = null;
+                HidePopup();
+                ShowDashboard();
+                Send(new { review_shift = uid });
+            }
+            else if (signInNeeded) OpenRosterPopup(savedPortal);
             else ShowDashboard();
         };
         trayTimer.Tick += async (_, _) =>
@@ -237,10 +262,17 @@ internal sealed partial class ShiftSyncWindow
             var batch = await EngineRequest("native/reminders", new { });
             foreach (var reminder in batch.GetProperty("reminders").EnumerateArray())
             {
+                notificationReviewShift = null;
                 notifications.ShowBalloonTip(6000, "Combo shift",
                     $"First shift starts at {reminder.GetProperty("starts").GetString()}. " +
                     $"Return after the gap at {reminder.GetProperty("returning").GetString()}.",
                     ToolTipIcon.Info);
+            }
+            if (batch.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object)
+            {
+                notificationReviewShift = review.GetProperty("uid").GetString();
+                notifications.ShowBalloonTip(6000, "Review your shift",
+                    review.GetProperty("message").GetString()!, ToolTipIcon.Info);
             }
             if ((!refreshRequested && DateTime.UtcNow < nextRosterCheck) || reading)
                 return;
@@ -293,6 +325,7 @@ internal sealed partial class ShiftSyncWindow
 
     private void UpdateTray(JsonElement info)
     {
+        UpdateBreakTimer(info.GetProperty("break_timer"));
         savedPortal = info.GetProperty("portal").GetString();
         signInNeeded = info.GetProperty("myjob_sign_in").GetBoolean();
         myJobShortcut.Text = signInNeeded ? "Sign in to MyJob" : "Open MyJob";
@@ -313,11 +346,51 @@ internal sealed partial class ShiftSyncWindow
         {
             var fresh = changes.Where(item => !seenAlerts.Contains(item.GetProperty("id").GetString()!)).ToList();
             if (fresh.Count != 0)
+            {
+                notificationReviewShift = null;
                 notifications.ShowBalloonTip(5000, "Shift Sync", fresh.Any(item => item.GetProperty("kind").GetString() == "Public holiday")
                     ? "Published holiday dates changed. Open Activity to review your pay estimate."
                     : $"{fresh.Count} roster changes to review.", ToolTipIcon.Info);
+            }
         }
         seenAlerts = unread;
+    }
+
+    private void UpdateBreakTimer(JsonElement timer)
+    {
+        timingBreak = timer.GetProperty("active").GetBoolean();
+        breakTimer.Enabled = !timerRequestActive && timer.GetProperty("available").GetBoolean();
+        cancelBreakTimer.Visible = timingBreak;
+        cancelBreakTimer.Enabled = !timerRequestActive;
+        breakTimer.Text = timingBreak
+            ? $"End break (started {timer.GetProperty("begin").GetDateTimeOffset().ToLocalTime():t})"
+            : "Start break";
+    }
+
+    private async Task ChangeBreakTimer(string action)
+    {
+        if (timerRequestActive) return;
+        if (action == "cancel" && MessageBox.Show("Discard the running break timer?", "Shift Sync",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+        timerRequestActive = true;
+        breakTimer.Enabled = cancelBreakTimer.Enabled = false;
+        try
+        {
+            var timer = await EngineRequest("native/break-timer", new { action });
+            timerRequestActive = false;
+            UpdateBreakTimer(timer);
+            Send(new { break_timer_updated = true });
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(error.Message, "Shift Sync break timer");
+        }
+        finally
+        {
+            timerRequestActive = false;
+            nextStatusCheck = DateTime.MinValue;
+        }
     }
 
     private async Task RosterNeedsAttention(string message, bool background, bool signIn = false)
@@ -335,6 +408,7 @@ internal sealed partial class ShiftSyncWindow
             {
                 lastSync.Tag = true;
                 signInNeeded = true;
+                notificationReviewShift = null;
                 notifications.ShowBalloonTip(5000, "MyJob sign-in needed",
                     "Open MyJob to reconnect your roster. Click here to sign in.", ToolTipIcon.Info);
             }

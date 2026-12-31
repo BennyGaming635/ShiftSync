@@ -198,7 +198,14 @@ function renderReviewInbox() {
   const entries = [];
   for (const [week,count] of Object.entries(current.incomplete_punches || {}))
     entries.push(item('Incomplete punches', count + ' entries for the week of ' + week + '. Check MyJob for missing clock times.'));
+  for (const shift of current.shifts.filter(shift => shift.pending_breaks.length || shift.break_timer_active)) {
+    const label = shift.break_timer_active ? 'Break timer running' : 'Timed breaks need review';
+    const row = item(label,shift.location+' · '+shiftTime(shift.begin));
+    row.append(button('Open shift',()=>openShiftPanel(shift)));
+    entries.push(row);
+  }
   for (const shift of current.shifts.filter(shift => !shift.retired && !shift.worked &&
+        !shift.pending_breaks.length && !shift.break_timer_active &&
         Date.parse(shift.end)<Date.now() && shift.begin.slice(0,10)>=dateKey(Date.now()-14*DAY_MS)).slice(-12)) {
     const row = item('Missing worked times',shift.location+' · '+shiftTime(shift.begin));
     row.append(button('Enter times',()=>editWorked(shift)));
@@ -559,7 +566,7 @@ el('addHolidayArea').onclick = () => {
 form.onsubmit = async event => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
-  for (const key of ['excel','calendar','clear_feed','alerts','combo_reminders','holiday_refresh']) values[key] = form.elements[key].checked;
+  for (const key of ['excel','calendar','clear_feed','alerts','work_review_reminders','combo_reminders','holiday_refresh']) values[key] = form.elements[key].checked;
   values.interval = Number(values.interval);
   values.combo_lead = Number(values.combo_lead);
   values.meal_minutes = Number(values.meal_minutes);
@@ -693,6 +700,15 @@ function pullRoster() {
 }
 el('pull').onclick = pullRoster;
 desktop?.addEventListener('message', async ({data}) => {
+  if (data.review_shift || data.break_timer_updated) {
+    await refresh();
+    if (data.review_shift) {
+      const shift = current?.shifts.find(item=>item.uid===data.review_shift);
+      if (shift && !el('shiftPanel').open) openShiftPanel(shift);
+      else if (!shift && current) showView('punch');
+    }
+    return;
+  }
   if (data.punches_synced) {await refresh(); message('MyJob time punches synced.'); return;}
   if (data.punches) {
     if (await post('desktop-punches', data.punches, 'MyJob time punches synced.'))
@@ -969,7 +985,7 @@ el('actualBreakForm').onsubmit = async event => {
     paid:row.querySelector('[name=paid]').value === 'true'
   }));
   const actual = {begin:hours.begin.slice(0,16),end:hours.end.slice(0,16),clock_breaks};
-  if (await post('worked',{uid:breakLogShift.uid,actual},'Actual breaks saved.','actualBreakError')) {
+  if (await post('worked',{uid:breakLogShift.uid,actual,confirm_breaks:true},'Actual breaks saved.','actualBreakError')) {
     el('actualBreakDialog').close();
     const refreshed = current.shifts.find(shift => shift.uid === breakLogShift.uid);
     if (refreshed) openShiftPanel(refreshed);

@@ -47,7 +47,7 @@ LIMIT = 1024 * 1024
 DEFAULT = dict(update_channel='beta' if '-beta.' in VERSION else 'reg', url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
-               alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
+               alerts=True, work_review_reminders=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
                roster_page='', punches_page='', stores={}, tracker_file='', country='AU', country_profiles={},
                nz_observation='observed')
 COUNTRY_OPTIONS = {
@@ -858,6 +858,73 @@ def save_payslip(week, payload):
     payslips.update(updated)
 
 
+def break_timer_status(now=None):
+    now = now or datetime.now(timezone.utc)
+    active = roster_state.get('break_timer')
+    if active:
+        return {'active': True, 'available': True, 'uid': active['uid'], 'begin': active['begin']}
+    matches = [item['uid'] for item in shifts if
+               datetime.fromisoformat(item['begin']) <= now < datetime.fromisoformat(item['end'])]
+    return {'active': False, 'available': len(matches) == 1, 'uid': matches[0] if len(matches) == 1 else None}
+
+
+def operate_break_timer(action, now=None):
+    now = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0)
+    timer = break_timer_status(now)
+    if action == 'start' and not timer['active'] and timer['available']:
+        save_roster({**roster_state, 'break_timer': {'uid': timer['uid'], 'begin': now.isoformat()}})
+    elif action == 'end' and timer['active']:
+        if now <= datetime.fromisoformat(timer['begin']):
+            raise ValueError('End the break after at least one minute has elapsed.')
+        pending = dict(roster_state.get('pending_breaks', {}))
+        items = pending.get(timer['uid'], [])
+        if len(items) >= 12:
+            raise ValueError('Review the saved breaks for this shift before adding another.')
+        pending[timer['uid']] = items + [{'begin': timer['begin'], 'end': now.isoformat()}]
+        save_roster({**roster_state, 'break_timer': None, 'pending_breaks': pending})
+    elif action == 'cancel' and timer['active']:
+        save_roster({**roster_state, 'break_timer': None})
+    else:
+        raise ValueError('The timer needs a single current rostered shift to start.')
+    return break_timer_status(now)
+
+
+def claim_work_review_reminder(now=None):
+    if not settings['work_review_reminders']:
+        return None
+    now = now or datetime.now(timezone.utc)
+    actuals, _ = pay_actuals()
+    waiting = roster_state.get('pending_breaks', {})
+    active = roster_state.get('break_timer') or {}
+    sent = roster_state.get('work_review_sent', {})
+    for item in sorted(shifts, key=lambda row: row['end'], reverse=True):
+        uid = item['uid']
+        actual = actuals.get(uid)
+        end = datetime.fromisoformat(actual['shift']['end'] if actual else item['end'])
+        age = now - end
+        if uid in sent or not timedelta(minutes=15) <= age <= timedelta(hours=24):
+            continue
+        message = ('The break timer is still running.' if active.get('uid') == uid else
+                   'Review your timed breaks.' if waiting.get(uid) else
+                   'Check your clock-in and clock-out.' if not actual else '')
+        if not message:
+            continue
+        current = {key: value for key, value in sent.items()
+                   if datetime.fromisoformat(value) >= now - timedelta(days=7)}
+        save_roster({**roster_state, 'work_review_sent': current | {uid: now.isoformat()}})
+        return {'uid': uid, 'message': message}
+    return None
+
+
+def source_labels(uid, actual):
+    manual = roster_state.get('worked', {}).get(uid)
+    if manual is not None:
+        return (manual.get('clock_source', 'Entered by you'), 'Entered by you')
+    if actual is not None:
+        return ('MyJob', 'Estimated from MyJob duration' if actual['breaks'] else 'No break duration in MyJob')
+    return ('Roster estimate', 'Roster estimate')
+
+
 def worked_card(entry):
     if entry is None:
         return None
@@ -892,9 +959,18 @@ def status():
     for uid, entry in actuals.items():
         if uid not in display_shifts:
             display_shifts[uid] = {**entry['shift'], 'retired': True}
+    pending = roster_state.get('pending_breaks', {})
     for item in sorted(display_shifts.values(), key=lambda entry: entry['begin']):
         breaks, label = shift_breaks(item, settings, roster_state['overrides'])
-        cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(store_zone(settings, item['location'])).isoformat()
+        uid = item['uid']
+        actual = actuals.get(uid)
+        clock_source, break_source = source_labels(uid, actual)
+        zone_at_store = store_zone(settings, item['location'])
+        recorded = [{key: datetime.fromisoformat(interval[key]).astimezone(zone_at_store).isoformat()
+                     for key in ('begin', 'end')} for interval in pending.get(uid, [])]
+        cards.append({**item, 'clock_source': clock_source, 'break_source': break_source,
+                      'pending_breaks': recorded,
+                      'break_timer_active': (roster_state.get('break_timer') or {}).get('uid') == uid, **{k: datetime.fromisoformat(item[k]).astimezone(store_zone(settings, item['location'])).isoformat()
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
                       'combo': combos.get(item['uid'], ''),
@@ -937,7 +1013,7 @@ def shift_estimate(uid):
     return {'wages': sum(row['wages'] for row in amounts.values())}
 
 
-def set_worked(uid, payload):
+def set_worked(uid, payload, *, confirm_breaks=False):
     entries = dict(roster_state.get('worked', {}))
     item = next((item for item in shifts if item['uid'] == uid), None)
     if item is None:
@@ -950,8 +1026,20 @@ def set_worked(uid, payload):
         entries.pop(uid, None)
     else:
         entries[uid] = worked_entry(item, payload, store_zone(settings, item['location']))
+        if confirm_breaks:
+            actuals, _ = pay_actuals()
+            original = actuals.get(uid)
+            baseline = original['shift'] if original else item
+            if any(entries[uid]['shift'][key] != baseline[key] for key in ('begin', 'end')):
+                raise ValueError('The shift times changed. Reopen Log breaks to review them.')
+            entries[uid]['clock_source'] = source_labels(uid, original)[0]
     worked_roster(shifts, entries, roster_state['overrides'])
-    save_roster({**roster_state, 'worked': entries})
+    updated = {**roster_state, 'worked': entries}
+    if confirm_breaks:
+        waiting = dict(roster_state.get('pending_breaks', {}))
+        waiting.pop(uid, None)
+        updated['pending_breaks'] = waiting
+    save_roster(updated)
 
 
 def set_breaks(uid, entries):
@@ -1012,7 +1100,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(dict(successes=history['successes'], results=history['results'],
                            interval=settings['interval'], feed=bool(settings['feed']),
                            roster_page=settings['roster_page'], punches_page=settings['punches_page'],
-                           portal=settings['url'], alerts=settings['alerts'],
+                           portal=settings['url'], alerts=settings['alerts'], break_timer=break_timer_status(),
                            workbook_path=str(workbook_path()),
                            myjob_sign_in=history.get('myjob_sign_in', False),
                            changes=[{'id': alert['id'], 'kind': alert['kind']}
@@ -1072,8 +1160,11 @@ class Handler(BaseHTTPRequestHandler):
                     run_destination('excel', write_excel)
                 self.json(status())
                 return
+            if self.path == '/native/break-timer':
+                self.json(operate_break_timer(payload.get('action')))
+                return
             if self.path == '/native/reminders':
-                self.json(dict(reminders=claim_combo_reminders()))
+                self.json(dict(reminders=claim_combo_reminders(), review=claim_work_review_reminder()))
                 return
             if self.path == '/native/roster':
                 def receive_roster():
@@ -1177,7 +1268,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/payslip':
                 save_payslip(payload['week'], payload.get('actual'))
             elif self.path == '/worked':
-                set_worked(payload['uid'], payload.get('actual'))
+                set_worked(payload['uid'], payload.get('actual'), confirm_breaks=payload.get('confirm_breaks') is True)
             elif self.path == '/breaks':
                 set_breaks(payload['uid'], payload['entries'])
             elif self.path == '/read-alerts':

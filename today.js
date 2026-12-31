@@ -129,7 +129,11 @@ async function openShiftPanel(shift) {
   const logged = shift.worked?.clock_breaks || [];
   const workedBreaks = shift.punch ? breaksText(shift.worked.breaks) :
     logged.map(entry=>entry.begin.slice(11,16)+'–'+entry.end.slice(11,16)+' '+(entry.paid?'paid':'unpaid')).join(' · ');
+  put('shiftPanelClockSource','Time source · '+shift.clock_source);
   put('shiftPanelWorkedBreaks',shift.worked ? workedBreaks || 'No breaks recorded' : '');
+  const pending = shift.pending_breaks.length;
+  put('shiftPanelBreakSource', shift.break_timer_active ? 'Break timer running · end it in the tray' :
+    pending ? pending+' timed '+(pending===1?'break':'breaks')+' awaiting review' : 'Break source · '+shift.break_source);
   put('shiftPanelNotes',[shift.combo,shift.notes].filter(Boolean).join('\n'));
   put('shiftPanelPay','Checking workbook rates…');
   el('shiftPanelEditBreak').hidden=Boolean(shift.retired);
@@ -169,7 +173,13 @@ function actualBreakRow(entry = {}) {
   type.textContent = 'Break type';
   const select = document.createElement('select');
   select.name = 'paid';
-  select.add(new Option('Unpaid meal','false',false,!entry.paid));
+  select.required = true;
+  if (entry.timed) {
+    const unknown = new Option('Choose type','',true,true);
+    unknown.disabled = true;
+    select.add(unknown);
+  }
+  select.add(new Option('Unpaid meal','false',false,!entry.paid && !entry.timed));
   select.add(new Option('Paid rest','true',false,Boolean(entry.paid)));
   type.append(select);
   row.append(type,button('Remove',()=>row.remove()));
@@ -185,7 +195,10 @@ function logActualBreaks(shift) {
     'Enter the start and finish of each break you took.');
   put('actualBreakError','');
   el('actualBreakRows').replaceChildren();
-  const entries = shift.punch ? [] : shift.worked?.clock_breaks || [];
+  const logged = shift.punch ? [] : shift.worked?.clock_breaks || [];
+  const entries = [...logged,...shift.pending_breaks.map(entry=>({...entry,timed:true}))];
+  if (shift.pending_breaks.length)
+    put('actualBreakNote','Check the timed breaks and choose Paid rest or Unpaid meal before saving.');
   if (entries.length) entries.forEach(actualBreakRow);
   else actualBreakRow();
   el('actualBreakDialog').showModal();
