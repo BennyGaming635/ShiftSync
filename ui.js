@@ -4,7 +4,7 @@ const el = id => document.getElementById(id);
 const put = (id, value) => { el(id).textContent = value; };
 const desktop = window.chrome?.webview;
 const form = el('settingsForm');
-const destinations = {roster:'MyJob roster', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
+const destinations = {roster:'MyJob roster', punches:'MyJob punches', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
 const views = ['roster','punch','pay','activity'];
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
 const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11, 16);
@@ -211,7 +211,7 @@ function render(data) {
   renderHolidays();
   renderAmounts();
   renderUpdates(data.updates);
-  put('holidayUpdate', data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
+  put('holidayUpdate', data.settings.country === 'NZ' ? 'Includes published New Zealand holidays for 2026 and 2027.' : data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
     data.results.holidays || 'Fair Work dates are checked daily when enabled.');
   el('refreshHolidays').disabled = data.holiday_refreshing;
   put('calendarName', data.settings.name);
@@ -277,52 +277,93 @@ async function post(path, data = {}, success = '', errorId = '') {
 }
 
 const setupPages = [
-  ['✓', 'Welcome to Shift Sync', 'Your roster, calendar and pay tracker in one place.'],
-  ['◷', 'Connect MyJob', 'Bring in your roster from the pop-up. You can also connect later.'],
-  ['Ⅱ', 'Set your breaks', 'Choose your default meal duration and long-shift pattern.'],
-  ['▤', 'Choose an Excel tracker', 'Keep your current workbook or create a simpler one.'],
-  ['↔', 'Choose what to sync', 'Connect Apple Calendar or turn on automatic Excel updates.']
+  ['✓', 'Welcome', 'Welcome to Shift Sync', 'Bring your roster, calendar, and pay tracker together.'],
+  ['◎', 'Country', 'Where do you work?', 'Choose the country for this MyJob profile.'],
+  ['◷', 'MyJob', 'Connect MyJob', 'Import your roster and time punches from the built-in MyJob window.'],
+  ['Ⅱ', 'Breaks', 'Set up break estimates', 'Review the defaults used until you log the breaks you worked.'],
+  ['▤', 'Excel', 'Choose an Excel tracker', 'Create a simple tracker or use an available workbook.'],
+  ['↔', 'Sync', 'Choose what to sync', 'Select the destinations you want Shift Sync to update automatically.'],
+  ['✓', 'Review', 'Review your setup', 'You can return to any step before finishing.']
 ];
+function setupReview() {
+  const rows = [
+    ['Country', current.settings.country === 'NZ' ? 'New Zealand' : 'Australia'],
+    ['MyJob roster', current.successes.roster ? 'Imported' : 'Connect or import later'],
+    ['Excel', current.workbook_ready ? (el('setupAutoExcel').checked ? 'Automatic updates on' : 'Ready for manual updates') : 'Set up later'],
+    ['Apple Calendar', current.connected ? (el('setupAutoCalendar').checked ? 'Automatic sync on' : 'Connected for manual sync') : 'Connect later']
+  ];
+  el('setupReview').replaceChildren(...rows.flatMap(([label, value]) => {
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    term.textContent = label;
+    detail.textContent = value;
+    return [term, detail];
+  }));
+}
 function showStep(index) {
   step = index;
-  const [icon, title, summary] = setupPages[index];
+  const [icon, , title, summary] = setupPages[index];
   put('setupIcon', icon);
   put('setupTitle', title);
   put('setupSummary', summary);
+  put('setupMessage', '');
   for (const pane of document.querySelectorAll('[data-step]')) pane.hidden = Number(pane.dataset.step) !== index;
   el('setupBack').disabled = index === 0;
   put('setupNext', index === setupPages.length - 1 ? 'Finish setup' : 'Continue');
-  el('steps').replaceChildren(...setupPages.map((_, position) => {
-    const dot = document.createElement('i');
-    if (position === index) dot.className = 'active';
-    return dot;
+  put('setupStepCount', 'Step ' + (index + 1) + ' of ' + setupPages.length);
+  el('setupProgress').replaceChildren(...setupPages.map(([symbol, label], position) => {
+    const item = document.createElement('li');
+    const marker = document.createElement('span');
+    marker.setAttribute('aria-hidden', 'true');
+    marker.textContent = position < index ? '✓' : symbol;
+    item.append(marker, label);
+    if (position === index) item.setAttribute('aria-current', 'step');
+    return item;
   }));
-  el('steps').setAttribute('aria-label', 'Step ' + (index + 1) + ' of ' + setupPages.length);
+  if (index === 6) setupReview();
   el('setupTitle').focus();
+}
+function fillSetupSettings() {
+  const settings = current.settings;
+  const nz = settings.country === 'NZ';
+  document.querySelector('[name="setupCountry"][value="' + settings.country + '"]').checked = true;
+  el('setupAuBreaks').hidden = nz;
+  el('setupNzBreaks').hidden = !nz;
+  el('setupMeal').value = settings.meal_minutes;
+  el('setupLong').value = settings.long_shift;
+  el('setupNzObservation').value = settings.nz_observation;
+  el('setupAutoCalendar').checked = settings.calendar;
+  el('setupAutoExcel').checked = settings.excel;
 }
 function openSetup() {
   setupOpen = true;
   el('settingsDialog').close();
   el('setup').hidden = false;
   el('dashboard').hidden = true;
-  el('setupMeal').value = current.settings.meal_minutes;
-  el('setupLong').value = current.settings.long_shift;
-  el('setupAutoCalendar').checked = current.settings.calendar;
-  el('setupAutoExcel').checked = current.settings.excel;
+  fillSetupSettings();
   showStep(0);
 }
-el('setupBack').onclick = () => showStep(Math.max(0, step - 1));
+el('setupBack').onclick = () => { if (!busy) showStep(Math.max(0, step - 1)); };
 el('setupNext').onclick = async () => {
-  if (step === 2 && !el('setupMeal').reportValidity()) return;
+  if (busy) return;
+  if (step === 1) {
+    const country = document.querySelector('[name="setupCountry"]:checked').value;
+    if (country !== current.settings.country) {
+      if (!await post('country', {country}, 'Country selected.')) return;
+      fillSetupSettings();
+    }
+  }
+  if (step === 3 && current.settings.country === 'AU' && !el('setupMeal').reportValidity()) return;
   if (step < setupPages.length - 1) { showStep(step + 1); return; }
   if (await post('settings', {
     onboarded:true, meal_minutes:Number(el('setupMeal').value),
-    long_shift:el('setupLong').value,
+    long_shift:el('setupLong').value, nz_observation:el('setupNzObservation').value,
     calendar:el('setupAutoCalendar').checked, excel:el('setupAutoExcel').checked
   }, 'Setup complete.')) {
     setupOpen = false;
     el('setup').hidden = true;
     el('dashboard').hidden = false;
+    el('settingsButton').focus();
   }
 };
 
@@ -349,6 +390,8 @@ el('settingsButton').onclick = () => {
     if (field.type === 'checkbox') field.checked = value;
     else field.value = value;
   }
+  el('holidayRefreshOption').hidden = current.settings.country === 'NZ';
+  el('nzObservationOption').hidden = current.settings.country !== 'NZ';
   form.elements.clear_feed.checked = false;
   holidayAreas = [...current.settings.holiday_areas];
   renderHolidayAreas();
@@ -399,7 +442,8 @@ form.onsubmit = async event => {
   }
 };
 el('restartSetup').onclick = openSetup;
-el('switchTracker').onclick = () => {openSetup(); showStep(3);};
+el('changeCountry').onclick = () => {openSetup(); showStep(1);};
+el('switchTracker').onclick = () => {openSetup(); showStep(4);};
 el('setupExistingWorkbook').onclick = () => post('setup-workbook', {choice:'existing'}, 'Existing tracker selected.');
 el('setupSimpleWorkbook').onclick = () => post('setup-workbook', {choice:'simple'}, 'Simple tracker ready in Downloads.');
 function openWorkbook() { desktop?.postMessage({action:'open-workbook'}); }
@@ -636,7 +680,7 @@ function editWorked(shift) {
   put('workedError', '');
   el('workedBreakRows').replaceChildren();
   for (const entry of actual.breaks || []) breakRow(entry, 'workedBreakRows', 1440);
-  el('resetWorked').hidden = !shift.worked;
+  el('resetWorked').hidden = !shift.worked || !!shift.punch;
   el('workedDialog').showModal();
 }
 el('addWorkedBreak').onclick = () => {

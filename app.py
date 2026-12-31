@@ -470,7 +470,7 @@ def record(destination, message, success):
 
 def start_holiday_refresh():
     global holiday_job, next_holiday_check
-    if holiday_job is not None:
+    if holiday_job is not None or settings['country'] != 'AU':
         return
     year = datetime.now(zone()).year
     holiday_job = holiday_worker.submit(fetch_published_years, (year, year + 1))
@@ -491,6 +491,13 @@ def finish_holiday_refresh():
     job, holiday_job = holiday_job, None
     try:
         found, unavailable = job.result()
+        if settings['country'] != 'AU':
+            if found:
+                sources = holiday_cache | found
+                write_private(holiday_path, sources)
+                use_official_updates(sources)
+                holiday_cache = sources
+            return
         if not found:
             record('holidays', 'No official dates could be refreshed. Saved dates are still in use.', False)
             return
@@ -842,7 +849,6 @@ class Handler(BaseHTTPRequestHandler):
                     'roster_page', 'punches_page', 'stores', 'tracker_file', 'country', 'country_profiles')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
-                url = urlparse(updated['url'])
                 if not valid_portal(updated['url']):
                     raise ValueError('Enter an HTTPS MyJob page on the Australian or New Zealand McDonald’s portal.')
                 if updated['feed'] and urlparse(updated['feed']).scheme != 'https':
