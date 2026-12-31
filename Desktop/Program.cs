@@ -169,6 +169,10 @@ internal sealed partial class ShiftSyncWindow : Form
                 if (installed)
                     SetStartup(root.GetProperty("enabled").GetBoolean());
                 break;
+            case "download-update":
+            case "apply-update":
+                await RequestUpdate(action.GetString()!);
+                break;
             case "open-workbook":
                 if (installed)
                     await OpenPayWorkbook();

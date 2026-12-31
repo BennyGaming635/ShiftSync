@@ -33,3 +33,19 @@ The script runs the tests, bundles the Python engine with its workbook templates
 ## Local development
 
 For dashboard development, run `& .\.venv\Scripts\python.exe app.py` and open the localhost URL printed by the engine. Use the packaged desktop app to test the MyJob pop-up and tray integration. Set `SHIFTSYNC_HOME` to a separate test directory and `SHIFTSYNC_PORT` to an unused port when testing alongside the installed engine. Use test input files and keep real credentials, rosters and workbooks out of commits.
+
+## Publish an incremental update
+
+Keep the installer payload directory from each published release. To make a patch
+for an older version, add the following arguments to the installer build command:
+
+```powershell
+-PreviousPayload 'C:\path\to\published-payload' -PreviousVersion '1.4.0'
+```
+
+The build compares the two complete payloads and writes a file such as
+`ShiftSync-Update-v1.4.0-to-v1.5.0.zip`. Upload it to the matching GitHub Release
+alongside the installer. GitHub must return its SHA-256 asset digest to enable
+in-app installation. Publish the full installer for older versions and as a
+fallback when a file fails verification. Use the actual payload shipped with
+the previous installer so its file hashes match installed copies.

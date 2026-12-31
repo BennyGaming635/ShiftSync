@@ -25,7 +25,7 @@ from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
-from updates import RELEASES, VERSION, check_release
+from updates import download_update, RELEASES, VERSION, check_release
 from workbook_setup import create_tracker, tracker_path
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
@@ -88,6 +88,9 @@ holiday_job = None
 update_worker = ThreadPoolExecutor(max_workers=1)
 update_job = None
 update_result = {}
+update_progress = {}
+update_download = None
+update_stage = None
 next_update_check = 0
 stop_server = False
 
@@ -540,9 +543,9 @@ def finish_holiday_refresh():
 
 def start_update_check():
     global update_job, next_update_check
-    if update_job is not None:
+    if update_job is not None or update_download is not None or update_stage is not None:
         return
-    update_job = update_worker.submit(check_release, update_token)
+    update_job = update_worker.submit(check_release)
     next_update_check = time.monotonic() + 86400
 
 
@@ -557,6 +560,25 @@ def finish_update_check():
         update_result = {'message': str(error)}
     except Exception:
         update_result = {'message': 'GitHub returned release information Shift Sync could not read.'}
+
+
+def set_update_progress(progress):
+    global update_progress
+    update_progress = progress
+
+
+def finish_update_download():
+    global update_download, update_stage
+    if update_download is None or not update_download.done():
+        return
+    job, update_download = update_download, None
+    try:
+        update_stage = job.result()
+        set_update_progress({'phase': 'ready', 'percent': 100})
+    except ValueError as error:
+        set_update_progress({'phase': 'failed', 'message': str(error)})
+    except Exception:
+        set_update_progress({'phase': 'failed', 'message': 'Could not prepare the update. Retry or use the full installer.'})
 
 
 def claim_combo_reminders():
@@ -705,7 +727,7 @@ def status():
                       'punch': item['uid'] in actuals and item['uid'] not in roster_state.get('worked', {})})
     amounts = money_preview(workbook_path(), weeks)
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
-    return dict(app='Shift Sync', updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
+    return dict(app='Shift Sync', updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
@@ -794,6 +816,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({'error': 'Unknown page.'}, 404)
 
     def do_POST(self):
+        global update_download
         global settings, apple, next_poll, next_holiday_check, stop_server, update_token, update_result
         native = self.path.startswith('/native/')
         if (not self.valid_host() or
@@ -805,6 +828,19 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= LIMIT:
                 raise ValueError('The submitted data is missing or larger than 1 MB.')
             payload = json.loads(self.rfile.read(size))
+            if self.path == '/native/update-stage':
+                if update_stage is None:
+                    raise ValueError('Download and verify an update first.')
+                self.json({'stage': str(update_stage)})
+                return
+            if self.path == '/native/update-download':
+                if not update_result.get('patch'):
+                    raise ValueError('No incremental update is available for this version.')
+                if update_job is None and update_download is None and update_stage is None:
+                    set_update_progress({'phase': 'downloading', 'percent': 0})
+                    update_download = update_worker.submit(download_update, DATA, update_result, set_update_progress)
+                self.json({'ok': True})
+                return
             if self.path == '/native/stop':
                 stop_server = True
                 self.json(dict(ok=True))
@@ -970,9 +1006,10 @@ if __name__ == '__main__':
         if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
             start_holiday_refresh()
         finish_holiday_refresh()
-        if update_token and time.monotonic() >= next_update_check:
+        if time.monotonic() >= next_update_check:
             start_update_check()
         finish_update_check()
+        finish_update_download()
         if settings['feed'] and time.monotonic() >= next_poll:
             try:
                 pull()

@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$InnoCompiler,
     [Parameter(Mandatory)][string]$WebViewBootstrapper,
     [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..'),
+    [string]$PreviousPayload,
+    [string]$PreviousVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +13,11 @@ $bootstrapper = (Resolve-Path -LiteralPath $WebViewBootstrapper).Path
 $build = (New-Item -ItemType Directory -Force -Path $BuildDirectory).FullName
 $output = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
 $payload = (New-Item -ItemType Directory -Path (Join-Path $build ("payload-" + [guid]::NewGuid()))).FullName
+if ([bool]$PreviousPayload -ne [bool]$PreviousVersion) { throw 'Provide both PreviousPayload and PreviousVersion.' }
+if ($PreviousPayload) {
+    $PreviousPayload = (Resolve-Path -LiteralPath $PreviousPayload).Path
+    if ($PreviousVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'PreviousVersion must use major.minor.patch.' }
+}
 $python = Join-Path $build 'venv/Scripts/python.exe'
 
 function Assert-BuildStep($Label) {
@@ -49,6 +56,13 @@ try {
     )
     dotnet publish @desktopArguments
     Assert-BuildStep 'Desktop build'
+    Copy-Item -LiteralPath "$PSScriptRoot/Apply-Update.ps1" -Destination $payload
+    if ($PreviousPayload) {
+        $version = (Select-String -LiteralPath "$PSScriptRoot/Installer.iss" -Pattern '^AppVersion=(.+)$').Matches[0].Groups[1].Value
+        $patch = Join-Path $output "ShiftSync-Update-v$PreviousVersion-to-v$version.zip"
+        & $python "$PSScriptRoot/update_bundle.py" $PreviousPayload $payload $PreviousVersion $version $patch
+        Assert-BuildStep 'Incremental update build'
+    }
     & $compiler "/DPayloadPath=$payload" "/DBootstrapPath=$bootstrapper" "/O$output" /Qp "$PSScriptRoot/Installer.iss"
     Assert-BuildStep 'Installer compilation'
 } finally {

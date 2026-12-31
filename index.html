@@ -16,6 +16,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
 @media(max-width:650px){.cards,.successes{grid-template-columns:1fr}.setup{grid-template-columns:1fr}.setup-rail{grid-row:auto;padding:12px 20px}.setup-progress{display:none}.setup-body{min-height:0;padding:24px}.setup-foot{padding:12px 20px}.break-row{grid-template-columns:1fr 1fr}.top{align-items:flex-start}}
 .shift-details{margin-top:4px;white-space:pre-wrap;color:var(--muted);font-size:.85rem;max-width:34ch}.shift-details summary{cursor:pointer}.shift-meta{display:block;margin-top:4px;font-size:.8rem;color:var(--accent)}
 .year-filter{margin:0;display:flex;align-items:center;gap:8px}.year-filter select{width:auto;margin:0}.holiday-area-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.holiday-area-list button{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.update-sheet{padding:0;max-width:570px}.update-banner{padding:25px 26px;background:linear-gradient(125deg,#1d3766,#4a54a0);color:#fff}.update-banner p{color:#e5edff}.update-banner h2{font-size:1.65rem;letter-spacing:-.03em}.update-body{padding:22px 26px}.update-notes{max-height:250px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 16px;background:#f2f5fc;border-radius:12px;padding:14px}.update-notes h4{margin:0 0 6px}.update-note-item{padding-left:16px;position:relative}.update-note-item:before{content:"•";position:absolute;left:2px;color:var(--accent)}.update-progress{width:100%;accent-color:var(--accent);height:12px}.update-state{margin:8px 0}.update-sheet .dialog-foot{margin-top:14px}
 </style>
 <script src="/ui.js" defer></script>
 </head>
@@ -119,6 +120,18 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
     </section>
   </section>
 </div>
+<dialog class="update-sheet" id="updateDialog" aria-labelledby="updateTitle">
+  <header class="update-banner"><h2 id="updateTitle">Software update</h2><p id="updateVersion"></p></header>
+  <div class="update-body">
+    <h3>What’s new</h3><div class="update-notes" id="updateNotes" tabindex="0"></div>
+    <progress class="update-progress" id="updateProgress" max="100" aria-label="Update download progress" hidden></progress>
+    <p class="update-state" id="updateState" role="status"></p>
+    <div class="dialog-foot"><button type="button" data-close="updateDialog">Later</button><div class="actions">
+      <a id="fullInstaller" class="button" target="_blank" rel="noopener" hidden>Full installer</a>
+      <button id="performUpdate" class="primary" type="button" hidden>Download update</button>
+    </div></div>
+  </div>
+</dialog>
 </main>
 
 <dialog id="settingsDialog">
@@ -160,10 +173,8 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
     </details>
     <details class="options"><summary>App updates</summary>
       <p id="versionStatus"></p><p id="releaseNotes" class="shift-details"></p>
-      <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><a id="installUpdate" class="button" target="_blank" rel="noopener" hidden>Download installer</a></div>
-      <label>GitHub token for private update checks <input id="updateToken" type="password" autocomplete="off"></label>
-      <p>Use a fine-grained token scoped to ShiftSync with Contents read access.</p>
-      <div class="actions"><button id="saveUpdateToken" type="button">Save update token</button><button id="forgetUpdateToken" type="button">Forget update token</button></div>
+      <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><button id="installUpdate" type="button" class="primary" hidden>View update</button></div>
+      <button id="forgetUpdateToken" type="button" hidden>Remove old update token</button>
       <p id="updateError" class="error" role="status"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
