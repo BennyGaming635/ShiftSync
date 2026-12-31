@@ -14,7 +14,7 @@ from network_policy import https_url, open_https
 from update_bundle import LIMIT, stage
 from release_trust import MANIFEST, verify_release
 
-VERSION = '1.6.0'
+VERSION = '1.6.1'
 REPOSITORY = 'BennyGaming635/ShiftSync'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 RELEASE_API = f'https://api.github.com/repos/{REPOSITORY}/releases'
