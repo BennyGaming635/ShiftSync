@@ -16,13 +16,14 @@ You can skip Excel and iCloud during setup. The roster still works locally, and 
 
 ## Everyday use
 
-- **Roster** shows scheduled shifts, breaks and combo shift gaps. Apple Calendar follows the roster and syncs confirmed roster changes.
-- **Punches** shows imported time punches and entries that need review. Pay and Excel use matched punches or your manual worked-hours edits.
-- **Pay** previews hours, penalties, breaks and dollar estimates using your workbook’s saved inputs. It also compares estimates with payslips you enter.
+- **Today** shows the next shift, directions, this week’s pay estimate, and sync issues.
+- **Roster** aligns scheduled and worked times in a week timeline. Open a shift to review breaks, notes, and estimated wages.
+- **Review** puts unmatched punches, missing worked times, roster alerts, and failed syncs together.
+- **Pay** previews hours, penalties, breaks and dollar estimates using your workbook’s saved inputs. Close a finished week to save its hours, estimate, and payslip comparison.
 - **Activity** shows roster changes and successful sync times. Close the window to keep Shift Sync running in the tray. Use the tray menu to enable **Start with Windows** or quit.
 
 ## Data and source
 
-Shift Sync stores roster history, settings and saved sign-ins locally under your Windows account using Windows DPAPI. Calendar sync sends event data to iCloud when enabled. Workbook files are stored separately in Downloads. If you report a bug, redact names, employee identifiers, sign-in details and private feed URLs.
+Shift Sync stores roster history, settings and saved sign-ins locally under your Windows account using Windows DPAPI. Calendar sync sends event data to iCloud when enabled. Workbook files are stored separately in Downloads. **Settings → Backup and restore** creates a passphrase-protected portable backup of work history and settings. If you report a bug, redact names, employee identifiers, sign-in details and private feed URLs.
 
 [Build and test from source](docs/development.md)

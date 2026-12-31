@@ -49,3 +49,22 @@ alongside the installer. GitHub must return its SHA-256 asset digest to enable
 in-app installation. Publish the full installer for older versions and as a
 fallback when a file fails verification. Use the actual payload shipped with
 the previous installer so its file hashes match installed copies.
+
+
+### Sign the release
+
+After building the installer and all matching patch ZIPs, sign their metadata
+with the Shift Sync release key. This key is stored outside Git and protected
+by the Windows user's DPAPI. The application pins only its public key.
+
+```powershell
+python release_trust.py 'C:\path	oelease-key.dpapi' --version v1.5.0 `
+  --output 'dist/ShiftSync-Release.json' 'dist/ShiftSync-Setup.exe' `
+  'dist/ShiftSync-Update-v1.4.0-to-v1.5.0.zip'
+```
+
+Upload the signed manifest alongside the exact files it lists. Releases
+missing trusted metadata are unavailable for in-app installation starting
+with version 1.5.0. If a trusted code-signing certificate is available in
+the current user's certificate store, pass its thumbprint to the installer
+build with `-SigningCertificateThumbprint` before creating the release manifest.
