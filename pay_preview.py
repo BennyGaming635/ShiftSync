@@ -74,3 +74,35 @@ def dollars(amount):
 
 def rate_amount(minutes, rate):
     return cents(Decimal(minutes) * rate / 60)
+
+
+def estimate_week(week, data, rates, workbook):
+    effective = max((day for day in rates if day <= week), default=None)
+    if effective is None:
+        return {'missing': 'No effective workbook rates for this week.'}
+    date_rates = rates[effective]
+    inputs = data['inputs']
+    categories = {}
+    for category, column, minutes in zip(CATEGORIES, 'EFGHIJ', inputs):
+        rate = date_rates.get(column)
+        if minutes and (rate is None or rate < 0):
+            return {'missing': f'Enter the {category.lower()} rate in the Rates sheet.'}
+        categories[category] = rate_amount(minutes, rate or Decimal(0))
+    allowances = cents(date_rates.get('O', Decimal(0)) * inputs[10]) + cents(workbook.get('R', Decimal(0)))
+    deductions = cents(workbook.get('P', Decimal(0))) + cents(workbook.get('Q', Decimal(0)))
+    wages = sum(categories.values())
+    return dict(categories=categories, wages=wages, allowances=allowances,
+                deductions=deductions, gross=wages + allowances, net=wages + allowances - deductions,
+                rate_week=effective)
+
+
+def preview(path, weeks):
+    if not weeks:
+        return {}
+    try:
+        rates, workbook = read_book(path)
+        return {week: estimate_week(week, detail, rates, workbook.get(week, {}))
+                for week, detail in weeks.items()}
+    except (OSError, BadZipFile, KeyError, ValueError, ArithmeticError, ElementTree.ParseError):
+        return {week: {'missing': 'Save a compatible pay workbook with Rates and Weekly pay sheets.'}
+                for week in weeks}
