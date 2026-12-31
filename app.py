@@ -22,6 +22,7 @@ from worked import validate_breaks, worked_entry, worked_roster
 from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
+from payslips import compare_payslip, validate_payslip
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -44,6 +45,8 @@ history_path = DATA / 'history.dpapi'
 holiday_path = DATA / 'official-holidays.dpapi'
 reminded_path = DATA / 'combo-reminders.dpapi'
 apple_path = DATA / 'apple.dpapi'
+payslips_path = DATA / 'payslips.dpapi'
+payslips = read_private(payslips_path, {})
 saved_settings = read_private(state_path, {}, DATA / 'settings.json')
 settings = DEFAULT | {key: value for key, value in saved_settings.items() if key in DEFAULT}
 roster_state = read_private(roster_path, None)
@@ -523,6 +526,17 @@ def save_store(name, profile):
     updated = {**settings, 'stores': stores}
     write_private(state_path, updated)
     settings.update(updated)
+
+
+def save_payslip(week, payload):
+    updated = dict(payslips)
+    if payload is None:
+        updated.pop(week, None)
+    else:
+        updated[week] = validate_payslip(week, payload)
+    write_private(payslips_path, updated)
+    payslips.clear()
+    payslips.update(updated)
 
 
 def worked_card(entry):
