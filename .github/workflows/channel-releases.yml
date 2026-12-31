@@ -80,6 +80,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
           PREVIOUS_VERSION: ${{ needs.plan.outputs.base }}
           FOUND_BASELINE: ${{ steps.baseline.outputs.cache-hit }}
         run: |
@@ -103,6 +104,16 @@ jobs:
           }
           ./Build-Installer.ps1 @options
           $payload = Get-ChildItem -LiteralPath build -Directory -Filter 'payload-*' | Select-Object -First 1
+          $dashboard = Get-Content -LiteralPath (Join-Path $payload.FullName 'engine/_internal/index.html') -Raw
+          $betaLayout = $dashboard.Contains('class="app-bar"')
+          $regularLayout = $dashboard.Contains('class="desktop-rail"')
+          if (($env:RELEASE_CHANNEL -eq 'beta' -and (!$betaLayout -or $regularLayout)) -or
+              ($env:RELEASE_CHANNEL -eq 'reg' -and (!$regularLayout -or $betaLayout))) {
+            throw "The packaged dashboard does not match the selected release channel."
+          }
+          if (($env:RELEASE_CHANNEL -eq 'beta') -ne $env:RELEASE_VERSION.Contains('-beta.')) {
+            throw 'The packaged version does not match the release channel.'
+          }
           $cachePath = Join-Path $PWD.Path ('payload-' + $env:RELEASE_VERSION)
           Copy-Item -LiteralPath $payload.FullName -Destination $cachePath -Recurse
       - uses: actions/cache/save@v4
