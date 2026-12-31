@@ -36,17 +36,38 @@ function makeRows(id, entries) {
 const aud = new Intl.NumberFormat('en-AU', {style:'currency', currency:'AUD'});
 function currency(value) { return aud.format(value / 100); }
 function renderAmounts() {
-  const weeks = Object.keys(current.pay_amounts || {}).reverse();
+  const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
   const selector = el('amountWeek');
   const selected = weeks.includes(selector.value) ? selector.value : weeks[0];
   selector.replaceChildren(...weeks.map(week => new Option(week, week, false, week === selected)));
   const amount = current.pay_amounts?.[selected];
   el('amountTable').hidden = !amount || Boolean(amount.missing);
   put('amountStatus', amount?.missing || (amount ? 'Rates effective ' + amount.rate_week + '. Overtime remains a manual Excel adjustment.' : 'Refresh the roster to estimate pay.'));
+  renderPayslip(selected);
   if (!amount || amount.missing) return;
   makeRows('amountTable', [...Object.entries(amount.categories), ['Allowances',amount.allowances],
     ['Gross estimate', amount.gross],['Deductions',amount.deductions],['Net estimate',amount.net]]
     .map(([name, value]) => [name, currency(value)]));
+}
+const payslipLabels = {ordinary:'Ordinary wages',penalties:'Penalty wages',allowances:'Allowances',deductions:'Deductions',net:'Net pay'};
+function renderPayslip(week) {
+  const result = current.reconciliation?.[week];
+  el('payslipTable').hidden = !result?.comparisons.length;
+  put('openPayslip', result ? 'Edit payslip' : 'Enter payslip');
+  if (!result) {
+    put('payslipStatus', 'Enter actual pay for this week to compare it with the estimate.');
+    return;
+  }
+  if (!result.comparisons.length) {
+    put('payslipStatus', 'Received ' + currency(result.actual.net) + '. A workbook estimate is needed to calculate the difference.');
+    return;
+  }
+  makeRows('payslipTable', result.comparisons.map(row => [
+    payslipLabels[row.key], currency(row.estimate), row.actual === null ? '–' : currency(row.actual),
+    row.difference === null ? '–' : currency(row.difference)
+  ]));
+  put('payslipStatus', result.residual === null ? 'Enter all components to explain the net difference.' :
+      result.residual ? 'Unexplained net difference ' + currency(result.residual) : 'The entered components explain the net difference.');
 }
 el('amountWeek').onchange = renderAmounts;
 
