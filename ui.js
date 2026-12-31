@@ -560,6 +560,67 @@ form.onsubmit = async event => {
     el('settingsDialog').close();
   }
 };
+
+el('openBackups').onclick = () => {
+  el('settingsDialog').close();
+  el('backupPassphrase').value = '';
+  el('backupFile').value = '';
+  el('confirmRestore').checked = false;
+  put('backupStatus','');
+  el('backupDialog').showModal();
+};
+el('backupDialog').addEventListener('close', () => {el('backupPassphrase').value = '';});
+async function runBackup(restore) {
+  if (busy || !el('backupPassphrase').reportValidity()) return;
+  const passphrase = el('backupPassphrase').value;
+  const file = el('backupFile').files[0];
+  if (restore && (!file || !el('confirmRestore').checked || file.size > 8*1024*1024)) {
+    put('backupStatus','Choose a backup under 8 MB and confirm replacement.');
+    return;
+  }
+  busy = true;
+  requestVersion++;
+  el('backupRestore').disabled = el('backupExport').disabled = true;
+  put('backupStatus',restore ? 'Restoring…' : 'Encrypting…');
+  try {
+    const payload = {passphrase};
+    if (restore) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let text = '';
+      for (let offset=0; offset<bytes.length; offset+=8192)
+        text += String.fromCharCode(...bytes.subarray(offset,offset+8192));
+      payload.data = btoa(text);
+    }
+    const response = await localRequest(restore ? '/restore-backup' : '/export-backup', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+    });
+    if (!response.ok) throw Error((await response.json()).error);
+    if (restore) {
+      render(await response.json());
+      displayedWeek = '';
+      showView('today');
+      put('backupStatus','Backup restored. Automatic destination sync is paused.');
+      el('confirmRestore').checked = false;
+      el('backupFile').value = '';
+    } else {
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'ShiftSync-' + todayAtWork() + '.shiftbackup';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+      put('backupStatus','Encrypted backup downloaded.');
+    }
+    el('backupPassphrase').value = '';
+  } catch(error) {
+    put('backupStatus',error.message);
+  } finally {
+    busy = false;
+    el('backupRestore').disabled = el('backupExport').disabled = false;
+  }
+}
+el('backupExport').onclick = () => runBackup(false);
+el('backupRestore').onclick = () => runBackup(true);
 el('restartSetup').onclick = openSetup;
 el('changeCountry').onclick = () => {openSetup(); showStep(1);};
 el('switchTracker').onclick = () => {openSetup(); showStep(4);};

@@ -1,3 +1,4 @@
+from base64 import b64decode
 import csv
 from collections import Counter
 import hashlib
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
+from portable_backup import MAX_BYTES, seal, unseal
 from network_policy import https_url, open_https
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -101,6 +103,72 @@ stop_server = False
 
 def zone():
     return ZoneInfo(settings['zone'])
+
+
+BACKUP_EXCLUDE = {'url', 'feed', 'roster_page', 'punches_page', 'country_profiles'}
+
+
+def backup_payload():
+    def public_settings(state):
+        return {key: value for key, value in state.items() if key in DEFAULT and key not in BACKUP_EXCLUDE}
+
+    profiles = {country: public_settings(profile) for country, profile in settings['country_profiles'].items()
+                if country in COUNTRY_OPTIONS}
+    countries = {}
+    for country in COUNTRY_OPTIONS:
+        _, roster, _, _, log, _, slips, _, _ = load_country_data(country)
+        countries[country] = {'roster': roster, 'history': log, 'payslips': slips}
+    return {'format': 1, 'settings': public_settings(settings), 'profiles': profiles, 'countries': countries}
+
+
+def restore_backup(payload):
+    global settings, roster_path, roster_state, shifts, history_path, history
+    global payslips_path, payslips, reminded_path, reminded, next_poll
+    restored = payload['settings']
+    country = restored.get('country')
+    if country not in COUNTRY_OPTIONS or not isinstance(payload.get('profiles'), dict):
+        raise ValueError('The backup has an invalid country profile.')
+    profiles = {}
+    for key in COUNTRY_OPTIONS:
+        values = payload['profiles'].get(key, {})
+        if not isinstance(values, dict):
+            raise ValueError('The backup has an invalid country profile.')
+        profiles[key] = {field: value for field, value in values.items()
+                         if field in PROFILE_FIELDS and field not in BACKUP_EXCLUDE}
+        profiles[key].update(excel=False, calendar=False)
+    restored = DEFAULT | COUNTRY_OPTIONS[country] | {
+        key: value for key, value in restored.items() if key in DEFAULT and key not in BACKUP_EXCLUDE
+    } | {'country_profiles': profiles, 'calendar': False, 'excel': False}
+    ZoneInfo(restored['zone'])
+    if restored['jurisdiction'] not in JURISDICTIONS:
+        raise ValueError('The backup has an unknown holiday jurisdiction.')
+    pending = [(state_path, restored)]
+    for key in COUNTRY_OPTIONS:
+        data = payload['countries'][key]
+        roster, log, slips = (data[name] for name in ('roster', 'history', 'payslips'))
+        if (not all(isinstance(value, dict) for value in (roster, log, slips))
+                or not isinstance(roster.get('shifts'), list) or not isinstance(roster.get('owner'), str)
+                or not {'cancelled', 'alerts', 'overrides', 'weeks'} <= roster.keys()
+                or not {'entries', 'successes', 'results'} <= log.keys()):
+            raise ValueError('The backup data could not be validated.')
+        paths = load_country_data(key)
+        pending.extend(((paths[0], roster), (paths[3], log), (paths[5], slips)))
+    previous = [(path, read_private(path, None)) for path, _ in pending]
+    write_private(DATA / 'pre-restore.dpapi', [dict(path=str(path.relative_to(DATA)), data=old) for path, old in previous])
+    try:
+        for path, value in pending:
+            write_private(path, value)
+        loaded = load_country_data(country)
+    except Exception:
+        for path, value in previous:
+            if value is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_private(path, value)
+        raise
+    settings = restored
+    roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = loaded
+    next_poll = 0
 
 
 def switch_country(country):
@@ -948,10 +1016,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= LIMIT:
-                raise ValueError('The submitted data is missing or larger than 1 MB.')
+            limit = MAX_BYTES * 4 // 3 + 4096 if self.path == '/restore-backup' else LIMIT
+            if not 0 < size <= limit:
+                raise ValueError('The submitted data is missing or exceeds the size limit.')
             payload = json.loads(self.rfile.read(size))
-            if self.path == '/shift-estimate':
+            if self.path == '/export-backup':
+                encrypted = seal(backup_payload(), payload.get('passphrase'))
+                self.reply(encrypted, 'application/octet-stream',
+                           Content_Disposition='attachment; filename="ShiftSync-backup.shiftbackup"')
+                return
+            if self.path == '/restore-backup':
+                restore_backup(unseal(b64decode(payload['data'], validate=True), payload.get('passphrase')))
+                self.json(status())
+                return
+            elif self.path == '/shift-estimate':
                 self.json(shift_estimate(payload['uid']))
                 return
             if self.path == '/native/update-stage':

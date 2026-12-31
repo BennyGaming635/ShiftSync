@@ -197,6 +197,19 @@ h1,h2,h3{text-wrap:balance}
 </dialog>
 </main>
 
+<dialog id="backupDialog" aria-labelledby="backupTitle">
+  <div class="section-head"><h2 id="backupTitle">Backup and restore</h2><button type="button" data-close="backupDialog">Close</button></div>
+  <p>Back up work history, settings, and pay snapshots from both country profiles. Sign-ins, private feed links, and Excel files stay on this PC.</p>
+  <label>Backup passphrase <input id="backupPassphrase" type="password" minlength="12" maxlength="1024" autocomplete="off" required></label>
+  <div class="actions"><button id="backupExport" class="primary">Download encrypted backup</button></div>
+  <details class="options"><summary>Restore from a backup</summary>
+    <label>Backup file <input id="backupFile" type="file" accept=".shiftbackup"></label>
+    <label><input id="confirmRestore" type="checkbox"> Replace this PC’s Shift Sync work history and settings with the backup</label>
+    <p>Automatic Calendar and Excel sync will be paused after restoring.</p>
+    <button id="backupRestore">Restore backup</button>
+  </details>
+  <p id="backupStatus" role="status" class="setup-status"></p>
+</dialog>
 <dialog id="settingsDialog">
   <div class="section-head"><h2>Settings</h2><button type="button" data-close="settingsDialog">Close</button></div>
   <form id="settingsForm">
@@ -241,7 +254,7 @@ h1,h2,h3{text-wrap:balance}
       <p id="updateError" class="error" role="status"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="openBackups" type="button">Backup and restore</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
   </form>
 </dialog>
 
