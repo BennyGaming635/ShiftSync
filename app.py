@@ -25,6 +25,7 @@ from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
 from updates import RELEASES, VERSION, check_release
+from workbook_setup import create_tracker, tracker_path
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
 
@@ -40,7 +41,7 @@ DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
-               roster_page='', stores={})
+               roster_page='', stores={}, tracker_file='')
 state_path = DATA / 'settings.dpapi'
 roster_path = DATA / 'roster.dpapi'
 history_path = DATA / 'history.dpapi'
@@ -295,7 +296,24 @@ def pay_weeks():
     return pay_breakdown(effective, settings, breaks, zone(), weeks)
 
 def workbook_path():
-    return BOOK
+    return tracker_path(BOOK, settings['tracker_file'])
+
+
+def setup_workbook(choice):
+    if choice == 'simple':
+        if not settings['tracker_file'] or not workbook_path().is_file():
+            path = create_tracker(BOOK.parent, ROOT / 'templates' / 'weekly-pay.xlsx')
+        else:
+            path = workbook_path()
+        updated = {**settings, 'tracker_file': path.name}
+    elif choice == 'existing':
+        if not BOOK.is_file():
+            raise ValueError('The existing Downloads pay tracker was not found. You can create a simple tracker instead.')
+        updated = {**settings, 'tracker_file': ''}
+    else:
+        raise ValueError('Choose the existing tracker or create a simple workbook.')
+    write_private(state_path, updated)
+    settings.update(updated)
 
 
 def write_excel():
@@ -304,7 +322,7 @@ def write_excel():
     weeks = pay_weeks()
     if not weeks:
         raise ValueError('Load your roster first.')
-    return write_weekly_pay(BOOK, {week: entry['inputs'] for week, entry in weeks.items()})
+    return write_weekly_pay(workbook_path(), {week: entry['inputs'] for week, entry in weeks.items()})
 
 
 def same_event(first, second, *, include_notes=True):
