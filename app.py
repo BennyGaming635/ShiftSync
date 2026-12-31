@@ -602,7 +602,8 @@ def status():
                       'worked': worked_card(actuals.get(item['uid']))})
     amounts = money_preview(workbook_path(), weeks)
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
-    return dict(reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
+    return dict(updates={**update_result, 'checking': update_job is not None, 'connected': bool(update_token),
+                         'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
@@ -683,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({'error': 'Unknown page.'}, 404)
 
     def do_POST(self):
-        global settings, apple, next_poll, next_holiday_check, stop_server
+        global settings, apple, next_poll, next_holiday_check, stop_server, update_token, update_result
         native = self.path.startswith('/native/')
         if (not self.valid_host() or
                 (native and not self.native_access()) or (not native and self.headers.get('Origin') != ORIGIN)):
@@ -796,6 +797,19 @@ class Handler(BaseHTTPRequestHandler):
                                                        for alert in roster_state['alerts']]})
             elif self.path == '/roster-error':
                 record('roster', 'The MyJob window could not refresh. Check your sign-in and open My Roster.', False)
+            elif self.path == '/check-updates':
+                start_update_check()
+            elif self.path == '/update-token':
+                token = payload.get('token', '').strip()
+                if token and (len(token) > 255 or not token.startswith('github_pat_') or not token.isascii() or any(c.isspace() for c in token)):
+                    raise ValueError('Use a fine-grained GitHub token with Contents: read for ShiftSync.')
+                if token:
+                    write_private(update_token_path, token)
+                else:
+                    update_token_path.unlink(missing_ok=True)
+                update_token = token
+                update_result = {}
+                start_update_check()
             elif self.path == '/refresh-holidays':
                 start_holiday_refresh()
             else:
