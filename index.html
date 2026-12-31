@@ -53,6 +53,7 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
   <section id="rosterView">
     <section class="card">
       <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="portal">Open MyJob</button><button id="pull" class="primary">Refresh roster</button></div></div>
+      <div id="myjobSignIn" class="actions" hidden><p>MyJob needs a fresh sign-in.</p><button id="reopenMyJob">Sign in to MyJob</button></div>
       <p id="empty" class="next">Connect MyJob or import a roster to see your shifts.</p>
       <div class="table"><table id="shiftTable" hidden><thead><tr><th>Shift</th><th>Starts</th><th>Ends</th><th>Breaks</th><th></th></tr></thead><tbody></tbody></table></div>
     </section>

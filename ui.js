@@ -169,6 +169,7 @@ function render(data) {
   const next = data.shifts.find(shift => Date.parse(shift.end) > Date.now());
   put('nextShift', next ? 'Next shift ' + shiftTime(next.begin) : 'No upcoming shifts');
   put('rosterStatus', data.results.roster || 'Connect MyJob to load your shifts.');
+  el('myjobSignIn').hidden = !data.myjob_sign_in;
   put('calendarStatus', data.connected ? data.results.calendar || 'Connected' : 'Connect a dedicated iCloud calendar.');
   put('excelStatus', data.results.excel || data.workbook + ' in Downloads');
   renderHolidays();
@@ -387,6 +388,7 @@ function openPortal() {
   if (current) desktop.postMessage({action:'show', url:current.settings.url});
 }
 el('portal').onclick = openPortal;
+el('reopenMyJob').onclick = openPortal;
 el('setupPortal').onclick = openPortal;
 function pullRoster() {
   if (busy || pulling || !current) return;
@@ -411,7 +413,7 @@ desktop?.addEventListener('message', async ({data}) => {
   pulling = false;
   if (data.synced) {
     await refresh();
-    message('MyJob roster synced.');
+    message('MyJob status refreshed.');
     return;
   }
   if (data.error) {

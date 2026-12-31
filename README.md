@@ -62,3 +62,6 @@ Use **Store** beside a roster row to save its street address, time zone and regi
 
 
 Use **Enter payslip** in Pay to record a weekly net payment and optional components. The comparison highlights differences in ordinary wages, penalty wages, allowances and deductions. Payslips stay encrypted on the PC and do not overwrite the workbook’s input cells.
+
+
+When a scheduled MyJob fetch reaches a sign-in page, Shift Sync pauses that source and shows a Windows tray alert. Click the alert or choose **Sign in to MyJob** from the tray or roster page. After signing in, open **My Roster** and choose **Use this roster** to resume background checks.

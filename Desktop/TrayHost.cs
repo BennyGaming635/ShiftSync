@@ -19,6 +19,9 @@ internal sealed partial class ShiftSyncWindow
     private bool installed, startHidden, exiting, ticking, refreshRequested;
     private DateTime nextRosterCheck, nextStatusCheck;
     private HashSet<string>? seenAlerts;
+    private bool signInNeeded;
+    private string? savedPortal;
+    private readonly ToolStripMenuItem myJobShortcut = new("Open MyJob");
 
     private void ConfigureTray(EventWaitHandle foreground, EventWaitHandle quitSignal)
     {
@@ -34,6 +37,8 @@ internal sealed partial class ShiftSyncWindow
             nextStatusCheck = DateTime.MinValue;
         });
         menu.Items.Add(lastSync);
+        menu.Items.Add(myJobShortcut);
+        myJobShortcut.Click += (_, _) => OpenRosterPopup(savedPortal);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         startup.Click += (_, _) => SetStartup(!StartsWithWindows());
@@ -41,7 +46,11 @@ internal sealed partial class ShiftSyncWindow
         menu.Items.Add("Quit", null, async (_, _) => await Quit());
         notifications.ContextMenuStrip = menu;
         notifications.DoubleClick += (_, _) => ShowDashboard();
-        notifications.BalloonTipClicked += (_, _) => ShowDashboard();
+        notifications.BalloonTipClicked += (_, _) =>
+        {
+            if (signInNeeded) OpenRosterPopup(savedPortal);
+            else ShowDashboard();
+        };
         trayTimer.Tick += async (_, _) =>
         {
             if (quitSignal.WaitOne(0)) { await Quit(); return; }
@@ -215,6 +224,13 @@ internal sealed partial class ShiftSyncWindow
             if ((!refreshRequested && DateTime.UtcNow < nextRosterCheck) || reading)
                 return;
             bool manual = refreshRequested;
+            if (info.GetProperty("myjob_sign_in").GetBoolean())
+            {
+                refreshRequested = false;
+                nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
+                if (manual) OpenRosterPopup(savedPortal);
+                return;
+            }
             refreshRequested = false;
             nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
             if (info.GetProperty("feed").GetBoolean())
@@ -250,6 +266,9 @@ internal sealed partial class ShiftSyncWindow
 
     private void UpdateTray(JsonElement info)
     {
+        savedPortal = info.GetProperty("portal").GetString();
+        signInNeeded = info.GetProperty("myjob_sign_in").GetBoolean();
+        myJobShortcut.Text = signInNeeded ? "Sign in to MyJob" : "Open MyJob";
         var destination = new Dictionary<string, string>
         {
             ["roster"] = "Roster", ["calendar"] = "Calendar", ["excel"] = "Excel", ["holidays"] = "Holidays"
@@ -274,21 +293,25 @@ internal sealed partial class ShiftSyncWindow
         seenAlerts = unread;
     }
 
-    private async Task RosterNeedsAttention(string message, bool background)
+    private async Task RosterNeedsAttention(string message, bool background, bool signIn = false)
     {
-        if (!background)
+        if (!background && !signIn)
         {
             Send(new { error = message });
             return;
         }
         try
         {
-            await EngineRequest("native/roster-error", new { });
-            if (lastSync.Tag is not true)
+            if (installed)
+                await EngineRequest("native/roster-error", new { sign_in = signIn });
+            if (signIn && lastSync.Tag is not true)
             {
                 lastSync.Tag = true;
-                notifications.ShowBalloonTip(5000, "Shift Sync", message, ToolTipIcon.Info);
+                signInNeeded = true;
+                notifications.ShowBalloonTip(5000, "MyJob sign-in needed",
+                    "Open MyJob to reconnect your roster. Click here to sign in.", ToolTipIcon.Info);
             }
+            Send(new { synced = true });
         }
         catch (Exception) { }
     }
