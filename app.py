@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event
 from private_store import read_private, write_private
+from worked import validate_breaks, worked_entry, worked_roster
 from holiday_refresh import fetch_published_years
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
@@ -272,7 +273,9 @@ def calendar_data(items, combos=None):
 
 
 def pay_weeks():
-    return pay_breakdown(shifts, settings, roster_state['overrides'], zone(), roster_state['weeks'])
+    effective, breaks = worked_roster(shifts, roster_state.get('worked', {}), roster_state['overrides'])
+    weeks = set(roster_state['weeks']) | {week_of(item_day(item, zone())) for item in shifts}
+    return pay_breakdown(effective, settings, breaks, zone(), weeks)
 
 def write_excel():
     from excel_sync import write_weekly_pay
@@ -501,6 +504,13 @@ def pull(*, manual=False):
         update_outputs()
 
 
+def worked_card(entry):
+    if entry is None:
+        return None
+    return {**{key: datetime.fromisoformat(entry['shift'][key]).astimezone(zone()).isoformat()
+                for key in ('begin', 'end')}, 'breaks': entry['breaks']}
+
+
 def status():
     try:
         weeks = pay_weeks()
@@ -512,18 +522,39 @@ def status():
     public['feed'] = ''
     cards = []
     combos = combo_notes(shifts, zone())
-    for item in shifts:
+    actuals = roster_state.get('worked', {})
+    display_shifts = {item['uid']: item for item in shifts}
+    for uid, entry in actuals.items():
+        if uid not in display_shifts:
+            display_shifts[uid] = {**entry['shift'], 'retired': True}
+    for item in sorted(display_shifts.values(), key=lambda entry: entry['begin']):
         breaks, label = shift_breaks(item, settings, roster_state['overrides'])
         cards.append({**item, **{k: datetime.fromisoformat(item[k]).astimezone(zone()).isoformat()
                                  for k in ('begin', 'end')},
                       'breaks': breaks, 'break_label': label, 'duration': duration(item),
-                      'combo': combos.get(item['uid'], '')})
+                      'combo': combos.get(item['uid'], ''),
+                      'worked': worked_card(actuals.get(item['uid']))})
     return dict(settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 workbook=BOOK.name, holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions=JURISDICTIONS,
                 holiday_refreshing=holiday_job is not None)
+
+
+def set_worked(uid, payload):
+    entries = dict(roster_state.get('worked', {}))
+    item = next((item for item in shifts if item['uid'] == uid), None)
+    if item is None and uid in entries:
+        item = entries[uid]['shift']
+    if item is None:
+        raise ValueError('This shift is no longer available.')
+    if payload is None:
+        entries.pop(uid, None)
+    else:
+        entries[uid] = worked_entry(item, payload, zone())
+    worked_roster(shifts, entries, roster_state['overrides'])
+    save_roster({**roster_state, 'worked': entries})
 
 
 def set_breaks(uid, entries):
@@ -534,22 +565,7 @@ def set_breaks(uid, entries):
     if entries is None:
         overrides.pop(uid, None)
     else:
-        if not isinstance(entries, list) or len(entries) > 12:
-            raise ValueError('Enter up to twelve breaks for this shift.')
-        if any(not isinstance(entry, dict) or type(entry.get('after')) is not int or
-               type(entry.get('minutes')) is not int or type(entry.get('paid')) is not bool
-               for entry in entries):
-            raise ValueError('Break timing must be entered in whole minutes.')
-        entries = sorted(entries, key=lambda entry: entry['after'])
-        end = 0
-        for entry in entries:
-            after, minutes = entry['after'], entry['minutes']
-            if after < end or minutes <= 0 or after + minutes > duration(item):
-                raise ValueError('Breaks must fit within the shift and cannot overlap.')
-            end = after + minutes
-        if sum(entry['minutes'] for entry in entries if not entry['paid']) >= duration(item):
-            raise ValueError('Unpaid breaks must leave some paid time in the shift.')
-        overrides[uid] = [{key: entry[key] for key in ('after', 'minutes', 'paid')} for entry in entries]
+        overrides[uid] = validate_breaks(entries, duration(item))
     save_roster({**roster_state, 'overrides': overrides})
 
 
@@ -694,6 +710,8 @@ class Handler(BaseHTTPRequestHandler):
                 apple = None
             elif self.path == '/calendar':
                 run_destination('calendar', push_calendar, raise_on_failure=True)
+            elif self.path == '/worked':
+                set_worked(payload['uid'], payload.get('actual'))
             elif self.path == '/breaks':
                 set_breaks(payload['uid'], payload['entries'])
             elif self.path == '/read-alerts':
