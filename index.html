@@ -149,6 +149,16 @@ main:has(.setup:not([hidden])){display:grid;min-height:100dvh;place-items:center
   <p>For CSV, use YYYY-MM-DD dates and 24-hour times. Columns can include id, title, location, break_minutes and notes.</p>
   <p id="importError" class="error" role="status"></p><button id="importButton" class="primary">Import roster</button>
 </dialog>
+<dialog id="workedDialog">
+  <div class="section-head"><h2>Worked hours</h2><button data-close="workedDialog">Close</button></div>
+  <p id="workedScheduled"></p>
+  <form id="workedForm">
+    <div class="fields"><label>Actual start <input name="begin" type="datetime-local" required></label>
+    <label>Actual finish <input name="end" type="datetime-local" required></label></div>
+    <div id="workedBreakRows"></div><p id="workedError" role="status" class="error"></p>
+    <div class="dialog-foot"><div class="actions"><button id="addWorkedBreak" type="button">Add break</button><button id="resetWorked" type="button">Use rostered hours</button></div><button class="primary">Save worked hours</button></div>
+  </form>
+</dialog>
 <dialog id="breakDialog">
   <div class="section-head"><h2>Shift breaks</h2><button data-close="breakDialog">Close</button></div>
   <p id="breakShift"></p>
