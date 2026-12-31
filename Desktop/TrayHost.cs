@@ -19,6 +19,9 @@ internal sealed partial class ShiftSyncWindow
     private bool installed, startHidden, exiting, ticking, refreshRequested;
     private DateTime nextRosterCheck, nextStatusCheck;
     private HashSet<string>? seenAlerts;
+    private bool signInNeeded;
+    private string? savedPortal;
+    private readonly ToolStripMenuItem myJobShortcut = new("Open MyJob");
 
     private void ConfigureTray(EventWaitHandle foreground, EventWaitHandle quitSignal)
     {
@@ -34,6 +37,8 @@ internal sealed partial class ShiftSyncWindow
             nextStatusCheck = DateTime.MinValue;
         });
         menu.Items.Add(lastSync);
+        menu.Items.Add(myJobShortcut);
+        myJobShortcut.Click += (_, _) => OpenRosterPopup(savedPortal);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         startup.Click += (_, _) => SetStartup(!StartsWithWindows());
@@ -41,7 +46,11 @@ internal sealed partial class ShiftSyncWindow
         menu.Items.Add("Quit", null, async (_, _) => await Quit());
         notifications.ContextMenuStrip = menu;
         notifications.DoubleClick += (_, _) => ShowDashboard();
-        notifications.BalloonTipClicked += (_, _) => ShowDashboard();
+        notifications.BalloonTipClicked += (_, _) =>
+        {
+            if (signInNeeded) OpenRosterPopup(savedPortal);
+            else ShowDashboard();
+        };
         trayTimer.Tick += async (_, _) =>
         {
             if (quitSignal.WaitOne(0)) { await Quit(); return; }
