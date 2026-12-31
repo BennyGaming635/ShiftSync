@@ -27,7 +27,7 @@ el('downloadCalendar').onclick = async event => {
 };
 const form = el('settingsForm');
 const destinations = {roster:'MyJob roster', punches:'MyJob punches', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
-const views = ['today','roster','punch','pay','activity'];
+const views = ['roster','punch','pay','activity'];
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
 const shiftTime = timestamp => timestamp.slice(0, 10) + ' ' + timestamp.slice(11, 16);
 const at = value => value ? dateFormat.format(new Date(value)) : 'No successful sync yet';
@@ -608,7 +608,7 @@ async function runBackup(restore) {
     if (restore) {
       render(await response.json());
       displayedWeek = '';
-      showView('today');
+      showView('roster');
       put('backupStatus','Backup restored. Automatic destination sync is paused.');
       el('confirmRestore').checked = false;
       el('backupFile').value = '';

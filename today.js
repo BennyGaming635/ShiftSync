@@ -20,7 +20,13 @@ function latestSyncFailures() {
 function renderToday() {
   const next = current.shifts.find(shift => !shift.retired && Date.parse(shift.end)>Date.now());
   put('todayDate', new Intl.DateTimeFormat(undefined,{dateStyle:'full',timeZone:current.settings.zone}).format(new Date()));
-  put('nextShift', next ? shiftTime(next.begin)+'–'+next.end.slice(11,16) : 'No upcoming shifts');
+  el('shiftStamp').hidden = !next;
+  if (next) {
+    const date = new Date(dateValue(next.begin.slice(0,10)));
+    put('shiftStampWeekday', new Intl.DateTimeFormat(undefined,{weekday:'short',timeZone:'UTC'}).format(date));
+    put('shiftStampDay',date.getUTCDate());
+  }
+  put('nextShift', next ? next.begin.slice(11,16)+'–'+next.end.slice(11,16) : 'No upcoming shifts');
   put('todayStore', next?.location || (next ? next.title : 'Import your roster to see your next shift.'));
   put('todayCombo', next?.combo || '');
   el('todayCombo').hidden = !next?.combo;
@@ -86,13 +92,16 @@ function renderWeek() {
   const signature = JSON.stringify([start,shifts]);
   if (signature===renderedWeek) return;
   renderedWeek=signature;
-  put('weekLabel',start+' to '+dateKey(monday+6*DAY_MS));
+  const dates = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  put('weekLabel',dates.formatRange(new Date(monday),new Date(monday+6*DAY_MS)));
   const rows=[];
   for (let i=0; i<7; i++) {
     const day=dateKey(monday+i*DAY_MS);
     const row=document.createElement('div');
     row.className='week-day';
+    row.classList.toggle('current-day',day===todayAtWork());
     const heading=document.createElement('strong');
+    heading.className='week-date';
     heading.textContent=new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',timeZone:'UTC'}).format(new Date(dateValue(day)));
     const lanes=document.createElement('div');
     lanes.append(weekTrack(shifts,day,false),weekTrack(shifts,day,true));
