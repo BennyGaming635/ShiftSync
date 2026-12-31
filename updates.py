@@ -14,10 +14,12 @@ from network_policy import https_url, open_https
 from update_bundle import LIMIT, stage
 from release_trust import MANIFEST, verify_release
 
-VERSION = '1.5.0'
+VERSION = '1.6.0'
 REPOSITORY = 'BennyGaming635/ShiftSync'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
-API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
+RELEASE_API = f'https://api.github.com/repos/{REPOSITORY}/releases'
+API = RELEASE_API + '/latest'
+CHANNELS = ('reg', 'beta')
 
 
 def github_api_url(value):
@@ -30,17 +32,32 @@ def github_download_url(value):
 
 
 def version_tuple(value):
-    if not isinstance(value, str) or not re.fullmatch(r'v?\d{1,5}(?:\.\d{1,5}){2}', value):
+    match = re.fullmatch(r'v?(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:-beta\.(\d{1,12}))?', value) if isinstance(value, str) else None
+    if match is None:
         raise ValueError('The release uses an unsupported version number.')
-    return tuple(map(int, value.lstrip('v').split('.')))
+    major, minor, patch, nightly = match.groups()
+    return (int(major), int(minor), int(patch), nightly is None, int(nightly or 0))
 
 
-def selected_release(data, current=VERSION):
+def eligible_release(data, channel):
+    if data.get('draft'):
+        return False
+    try:
+        stable = version_tuple(data.get('tag_name'))[3]
+    except ValueError:
+        return False
+    return bool(data.get('prerelease')) != stable and (stable or channel == 'beta')
+
+
+def selected_release(data, current=None, channel='reg'):
+    current = VERSION if current is None else current
     tag = data.get('tag_name', '')
-    if data.get('draft') or data.get('prerelease'):
-        raise ValueError('The latest release is not a complete Windows release.')
+    if not eligible_release(data, channel):
+        raise ValueError('The release is unavailable on the selected channel.')
     version = version_tuple(tag)
-    available = version > version_tuple(current)
+    installed = version_tuple(current)
+    returning = channel == 'reg' and not installed[3]
+    available = returning or version > installed
     asset = next((item for item in data.get('assets', []) if item.get('name') == 'ShiftSync-Setup.exe'), {})
     download = RELEASES + '/download/' + tag + '/ShiftSync-Setup.exe'
     has_installer = asset.get('browser_download_url') == download
@@ -52,19 +69,25 @@ def selected_release(data, current=VERSION):
                   and re.fullmatch(r'sha256:[a-f0-9]{64}', item.get('digest') or '')), None)
     note = data.get('body')
     return {'version': tag, 'available': available, 'installer': download if has_installer else '',
-            'patch': ({'url': patch_url, 'size': patch['size'], 'digest': patch['digest'][7:]} if available and patch else None),
-            'release': RELEASES + '/tag/' + tag, 'notes': note[:8000] if isinstance(note, str) else ''}
+            'patch': ({'url': patch_url, 'size': patch['size'], 'digest': patch['digest'][7:]} if available and patch and not returning else None),
+            'returning': returning, 'release': RELEASES + '/tag/' + tag, 'notes': note[:8000] if isinstance(note, str) else ''}
 
 
-def check_release():
+def check_release(channel='reg'):
     headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'ShiftSync/' + VERSION}
     try:
-        with open_https(Request(API, headers=headers), github_api_url, timeout=12) as response:
-            raw = response.read(512001)
-            if len(raw) > 512000:
+        endpoint = RELEASE_API + '?per_page=30' if channel == 'beta' else API
+        with open_https(Request(endpoint, headers=headers), github_api_url, timeout=12) as response:
+            raw = response.read(1048577)
+            if len(raw) > 1048576:
                 raise ValueError('The release description is too large.')
         data = json.loads(raw)
-        release = selected_release(data)
+        if channel == 'beta':
+            candidates = [row for row in data if eligible_release(row, channel)]
+            if not candidates:
+                return {'message': 'No beta release has been published yet.'}
+            data = max(candidates, key=lambda row: version_tuple(row['tag_name']))
+        release = selected_release(data, channel=channel)
         if not release['available']:
             return release
         manifest_url = RELEASES + '/download/' + release['version'] + '/' + MANIFEST

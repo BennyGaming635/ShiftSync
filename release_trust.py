@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from update_bundle import file_hash
 
 PUBLIC_KEY = 'NgP7vMAHAU670RozhMr/2trnrfNBOyfW7X4GFKgCIP4='
+AUTOMATION_PUBLIC_KEY = 'MtXuSwh5L/u4zVMNazFLh92nSVY9aJyndGlK2DD+ZPE='
 MANIFEST = 'ShiftSync-Release.json'
 
 
@@ -23,13 +24,24 @@ def verify_release(raw, tag):
         envelope = json.loads(raw)
         content = decode(envelope['payload'])
         signature = decode(envelope['signature'])
-        Ed25519PublicKey.from_public_bytes(decode(PUBLIC_KEY)).verify(signature, content)
+        try:
+            Ed25519PublicKey.from_public_bytes(decode(PUBLIC_KEY)).verify(signature, content)
+        except InvalidSignature:
+            Ed25519PublicKey.from_public_bytes(decode(AUTOMATION_PUBLIC_KEY)).verify(signature, content)
         manifest = json.loads(content)
         if manifest['version'] != tag or not isinstance(manifest['assets'], dict):
             raise ValueError
         return manifest['assets']
     except (InvalidSignature, ValueError, TypeError, KeyError) as error:
         raise ValueError('This release could not be verified with the Shift Sync signing key.') from error
+
+
+def write_manifest(key, version, output, files):
+    assets = {file.name: {'size': file.stat().st_size, 'digest': file_hash(file)} for file in files}
+    content = json.dumps({'version': version, 'assets': assets}, sort_keys=True).encode()
+    envelope = {'payload': base64.b64encode(content).decode(),
+                'signature': base64.b64encode(key.sign(content)).decode()}
+    output.write_text(json.dumps(envelope), encoding='utf-8')
 
 
 def main():
@@ -55,12 +67,7 @@ def main():
     key = Ed25519PrivateKey.from_private_bytes(decode(read_private(args.key, '')))
     if key.public_key().public_bytes_raw() != decode(PUBLIC_KEY):
         parser.error('The signing key does not match the key pinned in Shift Sync.')
-    assets = {file.name: {'size': file.stat().st_size, 'digest': file_hash(file)} for file in args.assets}
-    content = json.dumps({'version': args.version, 'assets': assets}, sort_keys=True).encode()
-    envelope = {'payload': base64.b64encode(content).decode(),
-                'signature': base64.b64encode(key.sign(content)).decode()}
-    args.output.write_text(json.dumps(envelope), encoding='utf-8')
-
+    write_manifest(key, args.version, args.output, args.assets)
 
 if __name__ == '__main__':
     main()

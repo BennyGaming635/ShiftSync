@@ -30,7 +30,7 @@ from holiday_refresh import fetch_published_years
 from pay_preview import preview as money_preview
 from payslips import compare_payslip, validate_payslip
 from myjob_session import session_message, sign_in_required
-from updates import download_update, RELEASES, VERSION, check_release
+from updates import CHANNELS, download_update, RELEASES, VERSION, check_release
 from workbook_setup import create_tracker, tracker_path
 from public_holidays import AREAS, JURISDICTIONS, active_holidays, covered_years, custom_holidays, use_official_updates
 from roster_state import combo_notes, duration, item_day, pay_breakdown, reconcile, shift_breaks, upcoming_combo_reminders
@@ -44,7 +44,7 @@ ORIGIN = f'http://127.0.0.1:{PORT}'
 NATIVE_TOKEN = os.environ.get('SHIFTSYNC_NATIVE_TOKEN', '')
 SESSION_TOKEN = os.environ.get('SHIFTSYNC_SESSION_TOKEN') or secrets.token_urlsafe(32)
 LIMIT = 1024 * 1024
-DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
+DEFAULT = dict(update_channel='beta' if '-beta.' in VERSION else 'reg', url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
@@ -93,6 +93,7 @@ holiday_worker = ThreadPoolExecutor(max_workers=1)
 holiday_job = None
 update_worker = ThreadPoolExecutor(max_workers=1)
 update_job = None
+update_check_channel = None
 update_result = {}
 update_progress = {}
 update_download = None
@@ -700,11 +701,12 @@ def finish_holiday_refresh():
 
 
 def start_update_check():
-    global update_job, next_update_check
+    global update_job, next_update_check, update_check_channel
     if update_job is not None or update_download is not None or update_stage is not None:
         return
-    update_job = update_worker.submit(check_release)
-    next_update_check = time.monotonic() + 86400
+    update_check_channel = settings['update_channel']
+    update_job = update_worker.submit(check_release, update_check_channel)
+    next_update_check = time.monotonic() + 21600
 
 
 def finish_update_check():
@@ -712,6 +714,8 @@ def finish_update_check():
     if update_job is None or not update_job.done():
         return
     job, update_job = update_job, None
+    if update_check_channel != settings['update_channel']:
+        return
     try:
         update_result = job.result()
     except ValueError as error:
@@ -891,7 +895,7 @@ def status():
     compared.update({week: row['payslip'] for week, row in closed.items() if row['payslip'] is not None})
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in compared.items()}
     return dict(app='Shift Sync', updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
-                         'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
+                         'current': VERSION, 'home': RELEASES, 'channel': settings['update_channel']}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
                 currency='NZD' if settings['country'] == 'NZ' else 'AUD',
@@ -1007,7 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({'error': 'Unknown page.'}, 404)
 
     def do_POST(self):
-        global update_download
+        global update_download, update_stage, next_update_check
         global settings, apple, next_poll, next_holiday_check, stop_server, update_token, update_result
         native = self.path.startswith('/native/')
         if (not self.valid_host() or
@@ -1086,7 +1090,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path == '/settings':
                 updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in (
-                    'roster_page', 'punches_page', 'stores', 'tracker_file', 'country', 'country_profiles')}
+                    'roster_page', 'punches_page', 'stores', 'tracker_file', 'country', 'country_profiles', 'update_channel')}
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 if not valid_portal(updated['url']):
@@ -1172,6 +1176,20 @@ class Handler(BaseHTTPRequestHandler):
                 setup_workbook(payload.get('choice'))
             elif self.path == '/country':
                 switch_country(payload.get('country'))
+            elif self.path == '/update-channel':
+                channel = payload.get('channel')
+                if channel not in CHANNELS:
+                    raise ValueError('Choose Regular or Beta.')
+                if channel != settings['update_channel']:
+                    if update_download is not None or update_stage is not None:
+                        raise ValueError('Close Shift Sync to discard the downloaded update before switching channels.')
+                    updated = settings | {'update_channel': channel}
+                    write_private(state_path, updated)
+                    settings = updated
+                    update_result = {}
+                    set_update_progress({})
+                    next_update_check = 0
+                    start_update_check()
             elif self.path == '/check-updates':
                 start_update_check()
             elif self.path == '/update-token':

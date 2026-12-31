@@ -68,3 +68,21 @@ missing trusted metadata are unavailable for in-app installation starting
 with version 1.5.0. If a trusted code-signing certificate is available in
 the current user's certificate store, pass its thumbprint to the installer
 build with `-SigningCertificateThumbprint` before creating the release manifest.
+
+## Regular and beta releases
+
+The **reg** branch supplies Regular releases. The **beta** branch supplies
+nightly Beta builds. **main** hosts the scheduled workflow and tracks Regular.
+Users can change channels in **Settings → App updates** without a GitHub
+account. Beta choices are stored locally. Returning from a beta build uses the
+regular installer over the same application data folder.
+
+The GitHub workflow queues nightly builds at 17:25 UTC and regular builds at
+17:43 UTC on Sundays. Regular scheduled builds skip a branch with no commits
+since its last release. For an urgent patch, update **reg** and manually run
+**Channel releases** with the **reg** channel from **main**.
+
+The publishing job uses a separate signing key in the main-only
+**release-publishing** environment. The offline release key is not shared with
+GitHub. A matching cached installer payload enables a small incremental
+package. Every release also includes the full installer.

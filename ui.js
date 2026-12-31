@@ -61,7 +61,9 @@ function currency(value) {
 }
 function renderUpdates(update) {
   if (!update) return;
-  put('versionStatus', 'Installed ' + update.current + '. ' + (update.checking ? 'Checking GitHub…' :
+  const selector = el('updateChannel');
+  if (!selector.disabled && update.channel) selector.value = update.channel;
+  put('versionStatus', 'Installed ' + update.current + ' · ' + (update.channel === 'beta' ? 'Beta' : 'Regular') + '. ' + (update.checking ? 'Checking GitHub…' :
       update.message || (update.available ? update.version + ' is available.' :
       update.version ? 'You have the latest release.' : 'Check GitHub for the latest release.')));
   put('releaseNotes', update.available ? update.notes || '' : '');
@@ -103,7 +105,8 @@ function renderUpdateSheet(update) {
     ready: 'Download verified. Shift Sync will close briefly to apply the update.',
     failed: progress.message
   };
-  put('updateState', status[progress.phase] || (incremental ?
+  put('updateState', status[progress.phase] || update.message || (update.returning ?
+    'Run the regular installer to leave Beta.' : incremental ?
     (update.patch.size / 1048576).toFixed(1) + ' MB · Only changed files will be installed.' :
     'This version needs the full installer.'));
   el('fullInstaller').hidden = !update.installer;
@@ -121,6 +124,13 @@ el('performUpdate').onclick = () => {
   el('performUpdate').disabled = true;
   put('updateState', ready ? 'Opening the update helper…' : 'Starting download…');
   desktop?.postMessage({action:ready ? 'apply-update' : 'download-update'});
+};
+el('updateChannel').onchange = async event => {
+  const selector = event.target;
+  selector.disabled = true;
+  await post('update-channel', {channel:selector.value}, 'Update channel saved.', 'updateError');
+  selector.disabled = false;
+  selector.value = current.updates.channel;
 };
 el('checkUpdates').onclick = () => post('check-updates', {}, '', 'updateError');
 el('forgetUpdateToken').onclick = () => post('update-token', {token:''}, 'Old update token removed.', 'updateError');

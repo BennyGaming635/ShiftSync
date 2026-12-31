@@ -17,7 +17,7 @@ $payload = (New-Item -ItemType Directory -Path (Join-Path $build ("payload-" + [
 if ([bool]$PreviousPayload -ne [bool]$PreviousVersion) { throw 'Provide both PreviousPayload and PreviousVersion.' }
 if ($PreviousPayload) {
     $PreviousPayload = (Resolve-Path -LiteralPath $PreviousPayload).Path
-    if ($PreviousVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'PreviousVersion must use major.minor.patch.' }
+    if ($PreviousVersion -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') { throw 'PreviousVersion must be a stable version or a numbered beta version.' }
 }
 $python = Join-Path $build 'venv/Scripts/python.exe'
 

@@ -248,6 +248,8 @@ h1,h2,h3{text-wrap:balance}
       <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
     </details>
     <details class="options"><summary>App updates</summary>
+      <label>Update channel <select id="updateChannel"><option value="reg">Regular</option><option value="beta">Beta</option></select></label>
+      <p>Regular releases are scheduled weekly, with urgent security patches as needed. Beta gets nightly builds. Changing channels takes effect immediately.</p>
       <p id="versionStatus"></p><p id="releaseNotes" class="shift-details"></p>
       <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><button id="installUpdate" type="button" class="primary" hidden>View update</button></div>
       <button id="forgetUpdateToken" type="button" hidden>Remove old update token</button>
