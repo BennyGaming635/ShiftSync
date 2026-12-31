@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event
 from private_store import read_private, write_private
-from worked import validate_breaks, worked_entry, worked_roster
+from worked import worked_time, validate_breaks, worked_entry, worked_roster
 from punches import match_punches, read_week
 from stores import store_key, store_profile, store_zone, validate_store
 from holiday_refresh import fetch_published_years
@@ -335,18 +335,78 @@ def pay_weeks():
     weeks = set(roster_state['weeks']) | {
         week_of(item_day(item, store_zone(settings, item['location']))) for item in shifts
     }
-    return pay_breakdown(effective, settings, breaks, zone(), weeks)
+    current = pay_breakdown(effective, settings, breaks, zone(), weeks)
+    return dict(sorted((current | {week: record['hours'] for week, record in
+                    roster_state.get('closed_pay_weeks', {}).items()}).items()))
 
 
 def pay_actuals():
-    matched, review = match_punches(roster_state.get('punch_weeks', {}), shifts,
+    weeks = roster_state.get('punch_weeks', {})
+    decisions = roster_state.get('punch_assignments', {})
+    ids = {item['uid'] for item in shifts}
+    assigned, remaining = {}, {}
+    for week, entries in weeks.items():
+        remaining[week] = []
+        for entry in entries:
+            original = entry['shift']['uid']
+            target = decisions.get(original)
+            if target == original or target in ids:
+                assigned[target] = {**entry, 'shift': {**entry['shift'], 'uid': target}}
+            else:
+                remaining[week].append(entry)
+    matched, review = match_punches(remaining, [item for item in shifts if item['uid'] not in assigned],
                                    lambda name: store_zone(settings, name))
-    return matched | roster_state.get('worked', {}), review
+    return matched | assigned | roster_state.get('worked', {}), review
+
+
+def resolve_punch(payload):
+    original = payload['punch']
+    actual, review = pay_actuals()
+    entry = next((entry for entry in review if entry['shift']['uid'] == original), None)
+    if entry is None:
+        raise ValueError('This punch is no longer awaiting review.')
+    target = payload.get('target') or original
+    if target != original and (target in actual or not any(item['uid'] == target for item in shifts)):
+        raise ValueError('Choose a rostered shift without worked hours.')
+    assignments = roster_state.get('punch_assignments', {}) | {original: target}
+    save_roster({**roster_state, 'punch_assignments': assignments})
+
+
+def record_unrostered(payload):
+    location = payload.get('location', '').strip()
+    if not location or len(location) > 240:
+        raise ValueError('Enter the store for this shift.')
+    tz = store_zone(settings, location)
+    start = worked_time(payload.get('begin'), tz)
+    end = worked_time(payload.get('end'), tz)
+    item = shift(start, end, key=uuid4().hex, title='Unrostered work', location=location)
+    entry = worked_entry(item, payload, tz)
+    entries = roster_state.get('worked', {}) | {item['uid']: entry}
+    worked_roster(shifts, pay_actuals()[0] | entries, roster_state['overrides'])
+    save_roster({**roster_state, 'worked': entries})
+
+
+def close_pay_week(week):
+    closed = roster_state.get('closed_pay_weeks', {})
+    if week in closed:
+        return
+    if date.fromisoformat(week) + timedelta(days=7) > datetime.now(zone()).date():
+        raise ValueError('Closeout is available after the pay week ends.')
+    hours = pay_weeks().get(week)
+    if hours is None:
+        raise ValueError('There are no hours to close for this week.')
+    amount = money_preview(workbook_path(), {week: hours}).get(week, {})
+    if 'wages' not in amount:
+        raise ValueError('Save your workbook rates before closing this week.')
+    snapshot = {'hours': hours, 'amount': amount, 'payslip': payslips.get(week),
+                'saved': datetime.now(timezone.utc).isoformat()}
+    save_roster({**roster_state, 'closed_pay_weeks': closed | {week: snapshot}})
 
 
 def save_punches(payload):
     week, entries, incomplete = read_week(payload['week'], payload['rows'], shift, local_datetime,
                                           lambda name: store_zone(settings, name))
+    issues = roster_state.get('incomplete_punches', {}) | {week: incomplete}
     weeks = dict(roster_state.get('punch_weeks', {}))
     if incomplete:
         previous = {entry['shift']['uid']: entry for entry in weeks.get(week, [])}
@@ -354,7 +414,7 @@ def save_punches(payload):
         weeks[week] = list(previous.values())
     else:
         weeks[week] = entries
-    save_roster({**roster_state, 'punch_weeks': weeks})
+    save_roster({**roster_state, 'punch_weeks': weeks, 'incomplete_punches': issues})
     page = payload.get('url', '')
     if valid_portal(page):
         updated = {**settings, 'punches_page': page}
@@ -685,6 +745,8 @@ def save_store(name, profile):
 
 
 def save_payslip(week, payload):
+    if week in roster_state.get('closed_pay_weeks', {}):
+        raise ValueError('This pay week has already been closed.')
     updated = dict(payslips)
     if payload is None:
         updated.pop(week, None)
@@ -726,8 +788,11 @@ def status():
                       'combo': combos.get(item['uid'], ''),
                       'worked': worked_card(actuals.get(item['uid'])),
                       'punch': item['uid'] in actuals and item['uid'] not in roster_state.get('worked', {})})
-    amounts = money_preview(workbook_path(), weeks)
-    reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in payslips.items()}
+    closed = roster_state.get('closed_pay_weeks', {})
+    amounts = money_preview(workbook_path(), weeks) | {week: row['amount'] for week, row in closed.items()}
+    compared = {week: entry for week, entry in payslips.items() if week not in closed}
+    compared.update({week: row['payslip'] for week, row in closed.items() if row['payslip'] is not None})
+    reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in compared.items()}
     return dict(app='Shift Sync', updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
                          'current': VERSION, 'home': RELEASES}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
@@ -737,8 +802,10 @@ def status():
                 holidays=active_holidays(settings), holiday_years=covered_years(settings['jurisdiction']),
                 holiday_regions=AREAS, jurisdictions={key: value for key, value in JURISDICTIONS.items()
                                                      if (key == 'NZ') == (settings['country'] == 'NZ')},
+                closed_pay_weeks={week: row['saved'] for week, row in closed.items()},
+                incomplete_punches={week: count for week, count in roster_state.get('incomplete_punches', {}).items() if count},
                 punches=sum(len(entries) for entries in roster_state.get('punch_weeks', {}).values()),
-                punch_review=[{**worked_card(entry), 'location': entry['shift']['location']} for entry in punch_review],
+                punch_review=[{**worked_card(entry), 'location': entry['shift']['location'], 'uid': entry['shift']['uid']} for entry in punch_review],
                 holiday_refreshing=holiday_job is not None, myjob_sign_in=history.get('myjob_sign_in', False))
 
 
@@ -970,6 +1037,12 @@ class Handler(BaseHTTPRequestHandler):
                 run_destination('calendar', push_calendar, raise_on_failure=True)
             elif self.path == '/store':
                 save_store(payload['name'], payload.get('profile'))
+            elif self.path == '/close-pay-week':
+                close_pay_week(payload['week'])
+            elif self.path == '/resolve-punch':
+                resolve_punch(payload)
+            elif self.path == '/unrostered':
+                record_unrostered(payload)
             elif self.path == '/payslip':
                 save_payslip(payload['week'], payload.get('actual'))
             elif self.path == '/worked':
