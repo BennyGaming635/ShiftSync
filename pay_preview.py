@@ -1,0 +1,26 @@
+from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
+from pathlib import PurePosixPath
+import posixpath
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
+
+MAIN = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+REL = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+CATEGORIES = ('Ordinary', 'Saturday', 'Sunday', 'Public holiday', '10 pm–midnight', 'Midnight–6 am')
+CENT = Decimal('0.01')
+
+
+def sheet_paths(book):
+    manifest = ElementTree.fromstring(book.read('xl/workbook.xml'))
+    links = ElementTree.fromstring(book.read('xl/_rels/workbook.xml.rels'))
+    paths = {link.attrib['Id']: link.attrib['Target'] for link in links if link.get('TargetMode') != 'External'}
+    names = {}
+    for sheet in manifest.findall(f'.//{MAIN}sheet'):
+        target = paths.get(sheet.get(REL + 'id'))
+        if target:
+            names[sheet.get('name')] = posixpath.normpath(target.lstrip('/') if target.startswith('/') else 'xl/' + target)
+    properties = manifest.find(MAIN + 'workbookPr')
+    date1904 = properties is not None and properties.get('date1904') in ('true', '1')
+    return names, datetime(1904, 1, 1) if date1904 else datetime(1899, 12, 30)
