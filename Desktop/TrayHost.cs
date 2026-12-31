@@ -15,6 +15,7 @@ internal sealed partial class ShiftSyncWindow
     private readonly ToolStripMenuItem lastSync = new("Last successful sync") { Enabled = false };
     private readonly ToolStripMenuItem startup = new("Start with Windows");
     private Process? engine;
+    private string? dashboardSession;
     private string? dataHome;
     private bool installed, startHidden, exiting, ticking, refreshRequested;
     private DateTime nextRosterCheck, nextStatusCheck;
@@ -150,6 +151,8 @@ internal sealed partial class ShiftSyncWindow
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        dashboardSession = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        start.Environment["SHIFTSYNC_SESSION_TOKEN"] = dashboardSession;
         start.Environment["SHIFTSYNC_HOME"] = dataHome;
         start.Environment["SHIFTSYNC_PORT"] = port.ToString();
         start.Environment["SHIFTSYNC_NATIVE_TOKEN"] = token;

@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import hmac
+import secrets
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
+from network_policy import https_url, open_https
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -37,6 +39,7 @@ BOOK = Path.home() / 'Downloads' / 'Ben Budget and Pay Tracker.xlsx'
 PORT = int(os.environ.get('SHIFTSYNC_PORT', '8765'))
 ORIGIN = f'http://127.0.0.1:{PORT}'
 NATIVE_TOKEN = os.environ.get('SHIFTSYNC_NATIVE_TOKEN', '')
+SESSION_TOKEN = os.environ.get('SHIFTSYNC_SESSION_TOKEN') or secrets.token_urlsafe(32)
 LIMIT = 1024 * 1024
 DEFAULT = dict(url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
@@ -257,9 +260,7 @@ def parse_myjob(text):
 
 def roster():
     if settings['feed']:
-        with urlopen(settings['feed'], timeout=15) as response:
-            if urlparse(response.geturl()).scheme != 'https':
-                raise ValueError('The shift feed must stay on HTTPS.')
+        with open_https(settings['feed'], timeout=15) as response:
             data = response.read(LIMIT + 1)
         if len(data) > LIMIT:
             raise ValueError('The shift feed exceeds 1 MB.')
@@ -776,6 +777,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
         for key, value in headers.items():
             self.send_header(key.replace('_', '-'), value)
         self.end_headers()
@@ -788,8 +791,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') == f'127.0.0.1:{PORT}'
 
     def native_access(self):
-        return self.valid_host() and NATIVE_TOKEN and hmac.compare_digest(
-            self.headers.get('X-ShiftSync-Native', ''), NATIVE_TOKEN)
+        value = self.headers.get('X-ShiftSync-Native', '')
+        return self.valid_host() and NATIVE_TOKEN and value.isascii() and hmac.compare_digest(value, NATIVE_TOKEN)
+
+    def session_access(self):
+        value = self.headers.get('X-ShiftSync-Session', '')
+        return value.isascii() and hmac.compare_digest(value, SESSION_TOKEN)
 
     def do_GET(self):
         if not self.valid_host():
@@ -798,6 +805,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply((ROOT / 'index.html').read_bytes(), 'text/html; charset=utf-8')
         elif self.path == '/ui.js':
             self.reply((ROOT / 'ui.js').read_bytes(), 'text/javascript; charset=utf-8')
+        elif self.path in ('/status', '/shifts.ics') and not self.session_access():
+            self.json({'error': 'Open Shift Sync from the desktop app or the link printed at startup.'}, 403)
+        elif self.path == '/health':
+            self.json({'app': 'Shift Sync'})
         elif self.path == '/status':
             self.json(status())
         elif self.path == '/native/status' and self.native_access():
@@ -820,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
         global settings, apple, next_poll, next_holiday_check, stop_server, update_token, update_result
         native = self.path.startswith('/native/')
         if (not self.valid_host() or
-                (native and not self.native_access()) or (not native and self.headers.get('Origin') != ORIGIN)):
+                (native and not self.native_access()) or (not native and (self.headers.get('Origin') != ORIGIN or not self.session_access()))):
             self.json({'error': 'Open the app using its localhost address.'}, 403)
             return
         try:
@@ -887,7 +898,7 @@ class Handler(BaseHTTPRequestHandler):
                     updated['feed'] = settings['feed']
                 if not valid_portal(updated['url']):
                     raise ValueError('Enter an HTTPS MyJob page on the Australian or New Zealand McDonald’s portal.')
-                if updated['feed'] and urlparse(updated['feed']).scheme != 'https':
+                if updated['feed'] and not https_url(updated['feed']):
                     raise ValueError('Use an HTTPS or webcal shift feed URL.')
                 ZoneInfo(updated['zone'])
                 custom_holidays(updated['holiday'])
@@ -985,7 +996,7 @@ if __name__ == '__main__':
     try:
         server = HTTPServer(('127.0.0.1', PORT), Handler)
     except OSError:
-        with urlopen(f'{ORIGIN}/status', timeout=2) as response:
+        with urlopen(f'{ORIGIN}/health', timeout=2) as response:
             existing = json.load(response)
         if existing.get('app') != 'Shift Sync' and (existing.get('workbook') != BOOK.name or 'feed_saved' not in existing):
             raise RuntimeError(f'Port {PORT} is in use by another app.')
@@ -993,7 +1004,8 @@ if __name__ == '__main__':
             subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])
         raise SystemExit(0)
     server.timeout = 2
-    print(f'Shift Sync is running at {ORIGIN}. Keep this window open.', flush=True)
+    if not NATIVE_TOKEN:
+        print(f'Shift Sync is running at {ORIGIN}/#session={SESSION_TOKEN}. Keep this window open.', flush=True)
     desktop = None
     if '--desktop' in os.sys.argv:
         desktop = subprocess.Popen([str(DATA / 'desktop' / 'ShiftSyncDesktop.exe')])

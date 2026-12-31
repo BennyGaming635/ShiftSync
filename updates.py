@@ -7,7 +7,9 @@ from pathlib import Path
 from shutil import rmtree
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from network_policy import https_url, open_https
 
 from update_bundle import LIMIT, stage
 
@@ -15,6 +17,15 @@ VERSION = '1.4.0'
 REPOSITORY = 'BennyGaming635/ShiftSync'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
+
+
+def github_api_url(value):
+    return https_url(value) and urlsplit(value).netloc == 'api.github.com'
+
+
+def github_download_url(value):
+    return https_url(value) and urlsplit(value).netloc in (
+        'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com')
 
 
 def version_tuple(value):
@@ -47,10 +58,7 @@ def selected_release(data, current=VERSION):
 def check_release():
     headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'ShiftSync/' + VERSION}
     try:
-        with urlopen(Request(API, headers=headers), timeout=12) as response:
-            location = urlsplit(response.geturl())
-            if location.scheme != 'https' or location.netloc != 'api.github.com':
-                raise ValueError('The release service returned an unexpected address.')
+        with open_https(Request(API, headers=headers), github_api_url, timeout=12) as response:
             raw = response.read(512001)
             if len(raw) > 512000:
                 raise ValueError('The release description is too large.')
@@ -72,11 +80,7 @@ def download_update(root, release, progress):
         received = 0
         digest = hashlib.sha256()
         request = Request(patch['url'], headers={'User-Agent': 'ShiftSync/' + VERSION})
-        with urlopen(request, timeout=25) as response, archive.open('xb') as destination:
-            location = urlsplit(response.geturl())
-            if location.scheme != 'https' or location.hostname not in (
-                    'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'):
-                raise ValueError('GitHub redirected the download to an unexpected address.')
+        with open_https(request, github_download_url, timeout=25) as response, archive.open('xb') as destination:
             while chunk := response.read(256 * 1024):
                 received += len(chunk)
                 if received > patch['size']:

@@ -3,6 +3,28 @@
 const el = id => document.getElementById(id);
 const put = (id, value) => { el(id).textContent = value; };
 const desktop = window.chrome?.webview;
+const sessionFromLink = new URLSearchParams(location.hash.slice(1)).get('session');
+if (sessionFromLink) {
+  sessionStorage.setItem('shiftSyncSession', sessionFromLink);
+  history.replaceState(null, '', location.pathname);
+}
+function localRequest(path, options = {}) {
+  const headers = new Headers(options.headers);
+  const session = sessionStorage.getItem('shiftSyncSession');
+  if (session) headers.set('X-ShiftSync-Session', session);
+  return fetch(path, {...options, headers});
+}
+el('downloadCalendar').onclick = async event => {
+  event.preventDefault();
+  const response = await localRequest('/shifts.ics');
+  if (!response.ok) { message('Calendar export is unavailable. Reopen Shift Sync.', true); return; }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'work-shifts.ics';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 const form = el('settingsForm');
 const destinations = {roster:'MyJob roster', punches:'MyJob punches', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
 const views = ['roster','punch','pay','activity'];
@@ -309,7 +331,7 @@ async function post(path, data = {}, success = '', errorId = '') {
   if (errorId) put(errorId, '');
   message('Working…');
   try {
-    const response = await fetch('/' + path, {
+    const response = await localRequest('/' + path, {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
     });
     const result = await response.json();
@@ -756,7 +778,7 @@ async function refresh() {
   if (busy) return;
   const version = requestVersion;
   try {
-    const res = await fetch('/status');
+    const res = await localRequest('/status');
     if (!res.ok) throw Error('Shift Sync is unavailable.');
     const result = await res.json();
     if (busy || version !== requestVersion) return;
