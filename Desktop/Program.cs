@@ -164,14 +164,14 @@ internal sealed partial class ShiftSyncWindow : Form
         {
             case "show":
                 var url = root.GetProperty("url").GetString();
-                OpenRosterPopup(url);
+                await OpenMyJob(url, MyJobPage.Roster);
                 break;
             case "pull":
                 if (installed) await RefreshSavedRoster();
                 else await ReadRoster(true);
                 break;
             case "show-punches":
-                await OpenPunches(root.GetProperty("url").GetString());
+                await OpenMyJob(root.GetProperty("url").GetString(), MyJobPage.Punches);
                 break;
             case "startup":
                 if (installed)
@@ -208,17 +208,37 @@ internal sealed partial class ShiftSyncWindow : Form
         }
     }
 
-    private void OpenRosterPopup(string? url)
+    private int myJobOpenRequest;
+
+    private async Task OpenMyJob(string? url, MyJobPage kind)
     {
         if (!IsPortal(url) || roster.CoreWebView2 is null)
             return;
+
+        int request = ++myJobOpenRequest;
+        var portal = new Uri(url!);
+        Uri? saved = null;
+        if (installed)
+        {
+            try
+            {
+                var info = await EngineRequest("native/status");
+                var value = info.GetProperty(kind == MyJobPage.Punches ? "punches_page" : "roster_page").GetString();
+                if (IsPortal(value)) saved = new Uri(value!);
+            }
+            catch (Exception)
+            {
+                // The portal is still usable while the local engine is busy.
+            }
+        }
+        if (request != myJobOpenRequest) return;
+
+        var target = MyJobPages.Destination(portal, saved, roster.Source, kind);
         ShowDashboard();
         PositionPopup();
         popup.Show();
         popup.BringToFront();
-        if (!IsHttps(roster.Source?.AbsoluteUri) ||
-            (IsPortal(roster.Source?.AbsoluteUri) && roster.Source!.IdnHost != new Uri(url!).IdnHost))
-            roster.Source = new Uri(url!);
+        if (roster.Source != target) roster.Source = target;
         roster.Focus();
     }
 
@@ -254,10 +274,17 @@ internal sealed partial class ShiftSyncWindow : Form
                 return;
             }
             const string read = """
-                ['myrestaurant.mcdonalds.com.au','myrestaurant.mcdonalds.co.nz'].includes(location.hostname)
-                && /^\s*My Roster\s*$/im.test(document.body?.innerText || '') ? document.body.innerText : null
+                (() => {
+                  if (!['myrestaurant.mcdonalds.com.au','myrestaurant.mcdonalds.co.nz'].includes(location.hostname)) return null;
+                  const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+                  return headings.some(h => h.getClientRects().length && h.innerText.trim() === 'My Roster')
+                    ? document.body.innerText : null;
+                })()
                 """;
+            var source = roster.Source;
             var text = JsonSerializer.Deserialize<string>(await roster.ExecuteScriptAsync(read));
+            if (source != roster.Source)
+                return;
             if (text is null)
                 await RosterNeedsAttention("Go to My Roster before syncing.", background);
             else if (installed)
@@ -285,11 +312,12 @@ internal sealed partial class ShiftSyncWindow : Form
     private const string PunchScript = """
         (() => {
           if (!['myrestaurant.mcdonalds.com.au','myrestaurant.mcdonalds.co.nz'].includes(location.hostname)) return null;
-          if (!/^\s*My Time Punches\s*$/im.test(document.body?.innerText || '')) return null;
           const table = [...document.querySelectorAll('table')].find(t =>
             [...(t.rows[0]?.cells || [])].map(c => c.innerText.trim().toLowerCase()).join('|') === 'day|rostered|actual');
           if (!table) return null;
-          const dates = [...new Set([...document.querySelectorAll('input')].filter(i => i.getClientRects().length)
+          const picker = document.querySelector('#weekStartingDateDP');
+          const inputs = picker?.getClientRects().length ? [picker] : [...document.querySelectorAll('input')];
+          const dates = [...new Set(inputs.filter(i => i.getClientRects().length)
             .map(i => i.value.trim()).filter(s => /^\d{2}\/\d{2}\/\d{4}$/.test(s)))];
           if (dates.length !== 1) return null;
           return {week: dates[0], rows: [...table.rows].slice(1)
@@ -299,15 +327,38 @@ internal sealed partial class ShiftSyncWindow : Form
 
     private async Task ReadMyJobPage()
     {
-        if (!IsPortal(roster.Source?.AbsoluteUri))
+        if (reading) return;
+        var source = roster.Source;
+        if (!IsPortal(source?.AbsoluteUri))
         {
-            await RosterNeedsAttention("Sign in and open My Roster or My Time Punches.", false, IsSignIn(roster.Source));
+            await RosterNeedsAttention("Sign in and open My Roster or My Time Punches.", false, IsSignIn(source));
             return;
         }
-        var isPunchPage = await roster.ExecuteScriptAsync(
-            """/^\s*My Time Punches\s*$/im.test(document.body?.innerText || '')""");
-        if (isPunchPage == "true") await ReadPunches();
-        else await ReadRoster(false);
+        try
+        {
+            var kind = MyJobPages.Kind(source);
+            if (kind == MyJobPage.Unknown)
+            {
+                const string heading = """
+                    (() => {
+                      const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+                      return headings.filter(h => h.getClientRects().length)
+                        .map(h => h.innerText.trim()).find(title => title === 'My Roster' || title === 'My Time Punches') || null;
+                    })()
+                    """;
+                var title = JsonSerializer.Deserialize<string>(await roster.ExecuteScriptAsync(heading));
+                kind = title == "My Time Punches" ? MyJobPage.Punches :
+                    title == "My Roster" ? MyJobPage.Roster : MyJobPage.Unknown;
+            }
+            if (source != roster.Source) return;
+            if (kind == MyJobPage.Punches) await ReadPunches();
+            else if (kind == MyJobPage.Roster) await ReadRoster(false);
+            else Send(new { error = "Open My Roster or My Time Punches before importing." });
+        }
+        catch (Exception)
+        {
+            Send(new { error = "The MyJob page changed. Wait for it to load, then try importing again." });
+        }
     }
 
     private async Task ReadPunches(bool background = false)
@@ -317,7 +368,9 @@ internal sealed partial class ShiftSyncWindow : Form
         reading = true;
         try
         {
+            var source = roster.Source;
             var result = JsonSerializer.Deserialize<JsonElement>(await roster.ExecuteScriptAsync(PunchScript));
+            if (source != roster.Source) return;
             if (result.ValueKind != JsonValueKind.Object)
                 throw new InvalidOperationException("Open My Time Punches and wait for the selected week to load.");
             var payload = new { week = result.GetProperty("week").GetString(),
@@ -338,32 +391,23 @@ internal sealed partial class ShiftSyncWindow : Form
         finally { reading = false; }
     }
 
-    private async Task OpenPunches(string? portal)
-    {
-        OpenRosterPopup(portal);
-        if (!installed) return;
-        try
-        {
-            var info = await EngineRequest("native/status");
-            var page = info.GetProperty("punches_page").GetString();
-            if (IsPortal(page) && !IsSignIn(roster.Source))
-                roster.Source = new Uri(page!);
-        }
-        catch { }
-    }
-
     private async Task RefreshSavedRoster()
     {
         try
         {
             var info = await EngineRequest("native/status");
             var page = info.GetProperty("roster_page").GetString();
-            if (IsPortal(page) && !IsSignIn(roster.Source) && roster.Source?.AbsoluteUri != page)
+            if (!IsPortal(page) || MyJobPages.Kind(new Uri(page!)) != MyJobPage.Roster || IsSignIn(roster.Source))
+            {
+                await OpenMyJob(info.GetProperty("portal").GetString(), MyJobPage.Roster);
+                return;
+            }
+            if (roster.Source?.AbsoluteUri == page) await ReadRoster(true);
+            else
             {
                 await RefreshRoster(page);
                 await ReadRoster(false);
             }
-            else await ReadRoster(true);
         }
         catch { Send(new { error = "MyJob could not refresh. Open the pop-up and check your sign-in." }); }
     }
