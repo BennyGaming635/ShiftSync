@@ -61,7 +61,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
   <div class="setup-body">
     <header><span id="setupIcon" class="step-icon" aria-hidden="true"></span><h1 id="setupTitle" tabindex="-1"></h1><p id="setupSummary"></p></header>
     <div id="setupContent" class="content">
-      <div data-step="0"><p>Set up your roster source, break rules and the destinations you want to keep in sync. You can change these later in Settings.</p></div>
+      <div data-step="0"><p>Set up your roster source, break rules and the destinations you want to keep in sync. You can change these later in Settings.</p><label>What should we call you? <input id="setupName" maxlength="50" autocomplete="given-name" placeholder="First name or nickname"></label></div>
       <div data-step="1" hidden>
         <div class="setup-choice" role="group" aria-label="Country">
           <label><input type="radio" name="setupCountry" value="AU"> Australia</label>
@@ -119,7 +119,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
       <p class="week-key">Shaded sections are unpaid breaks. Dotted shifts have no recorded clock times.</p>
     </section>
     <div class="work-summary">
-      <section><div><h2>This week’s pay</h2><p id="todayPay"></p></div><button id="todayPayLink">View pay</button></section>
+      <section id="forecastSummary"><div><h2>This week’s forecast</h2><p id="todayPay"></p><p id="forecastBreakdown"></p></div><button id="todayPayLink">View pay</button></section>
       <section><div><h2>Sync status</h2><p id="todayStatus"></p></div><button id="todayActivity">View activity</button></section>
     </div>
     <section class="card">
@@ -245,6 +245,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 <dialog id="settingsDialog">
   <div class="section-head"><h2>Settings</h2><button type="button" data-close="settingsDialog">Close</button></div>
   <form id="settingsForm">
+    <label>Display name <input name="display_name" maxlength="50" autocomplete="given-name"></label>
     <div class="fields">
       <label>Default meal break (minutes) <input name="meal_minutes" type="number" min="30" max="60" required></label>
       <label>Shifts of 9 hours or more <select name="long_shift"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label>

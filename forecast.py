@@ -3,15 +3,24 @@
 from datetime import datetime, timedelta
 
 from roster_state import pay_breakdown
+from stores import store_zone
 
 
 def forecast_week(shifts, actuals, settings, overrides, zone, now):
     today = now.astimezone(zone).date()
     week_start = today - timedelta(days=today.weekday())
     week = week_start.isoformat()
+    week_end = week_start + timedelta(days=7)
+
+    def in_week(shift):
+        local = store_zone(settings, shift['location'], zone)
+        begin = datetime.fromisoformat(shift['begin']).astimezone(local).date()
+        end = (datetime.fromisoformat(shift['end']) - timedelta(minutes=1)).astimezone(local).date()
+        return begin < week_end and end >= week_start
+
     worked = [entry['shift'] for entry in actuals.values()
-              if datetime.fromisoformat(entry['shift']['end']) <= now]
-    remaining = [shift for shift in shifts if shift['uid'] not in actuals
+              if in_week(entry['shift']) and datetime.fromisoformat(entry['shift']['end']) <= now]
+    remaining = [shift for shift in shifts if shift['uid'] not in actuals and in_week(shift)
                  and datetime.fromisoformat(shift['end']) > now]
     breaks = overrides | {uid: entry['breaks'] for uid, entry in actuals.items()}
     earned = pay_breakdown(worked, settings, breaks, zone, {week})[week]

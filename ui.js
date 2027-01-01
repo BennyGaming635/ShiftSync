@@ -476,6 +476,7 @@ function openSetup() {
   el('setup').hidden = false;
   el('dashboard').hidden = true;
   fillSetupSettings();
+  el('setupName').value = current.settings.display_name;
   showStep(0);
 }
 el('setupBack').onclick = () => { if (!busy) showStep(Math.max(0, step - 1)); };
@@ -491,7 +492,7 @@ el('setupNext').onclick = async () => {
   if (step === 3 && current.settings.country === 'AU' && !el('setupMeal').reportValidity()) return;
   if (step < setupPages.length - 1) { showStep(step + 1); return; }
   if (await post('settings', {
-    onboarded:true, meal_minutes:Number(el('setupMeal').value),
+    onboarded:true, display_name:el('setupName').value, meal_minutes:Number(el('setupMeal').value),
     long_shift:el('setupLong').value, nz_observation:el('setupNzObservation').value,
     calendar:el('setupAutoCalendar').checked, excel:el('setupAutoExcel').checked
   }, 'Setup complete.')) {

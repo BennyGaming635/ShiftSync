@@ -37,8 +37,19 @@ function renderToday() {
   const address = current.settings.stores[store]?.address || next?.location;
   el('todayDirections').hidden = !address;
   if (address) el('todayDirections').href = 'https://maps.apple.com/?daddr='+encodeURIComponent(address);
-  const pay = current.pay_amounts[workWeek(todayAtWork())];
-  put('todayPay', pay?.net == null ? pay?.missing || 'No estimate yet' : currency(pay.net)+' estimated take-home');
+  const name = current.settings.display_name;
+  const hour = Number(new Intl.DateTimeFormat('en',{timeZone:current.settings.zone,hour:'2-digit',hourCycle:'h23'}).format(new Date()));
+  const greeting = hour < 5 ? 'Hi' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  put('scheduleTitle',name && current.features?.greeting ? greeting+', '+name : 'Schedule');
+  el('forecastSummary').hidden = !current.features?.forecast;
+  const forecast = current.forecast || {};
+  put('todayPay',forecast.estimate == null ? forecast.note || 'No forecast yet' : currency(forecast.estimate)+' estimated gross');
+  const details = forecast.worked_minutes == null ? [] : [
+    (forecast.worked_minutes/60).toFixed(1)+' h worked',
+    (forecast.scheduled_minutes/60).toFixed(1)+' h upcoming'
+  ];
+  if (forecast.unconfirmed_shifts) details.push(forecast.unconfirmed_shifts+' past '+(forecast.unconfirmed_shifts===1?'shift':'shifts')+' to review');
+  put('forecastBreakdown',details.join(' · '));
   const issues = latestSyncFailures();
   put('todayStatus', current.myjob_sign_in ? 'MyJob sign-in needed' : issues.length ?
     issues.length + (issues.length === 1 ? ' sync issue' : ' sync issues') : 'No sync issues');
