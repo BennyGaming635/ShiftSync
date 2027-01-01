@@ -65,19 +65,10 @@ try {
     }
     $engineFolder = New-Item -ItemType Directory -Force -Path "$payload/engine"
     Copy-Item -Path "$build/python/ShiftSyncEngine/*" -Destination $engineFolder.FullName -Recurse -Force
-    $desktopArguments = @(
-        "$PSScriptRoot/Desktop/ShiftSyncDesktop.csproj", '-c', 'Release', '-r', 'win-x64',
-        '--self-contained', 'true', '-o', $payload, '-p:RestoreSources=https://api.nuget.org/v3/index.json'
-    )
-    dotnet publish @desktopArguments
-    Assert-BuildStep 'Desktop build'
-    $winuiArguments = @(
-        "$PSScriptRoot/WinUI/ShiftSync.WinUI.csproj", '-c', 'Release', '-r', 'win-x64',
-        '--self-contained', 'true', '-o', "$payload/Revolution",
-        '-p:RestoreSources=https://api.nuget.org/v3/index.json'
-    )
-    dotnet publish @winuiArguments
-    Assert-BuildStep 'Shift Sync Revolution build'
+    $version = (Select-String -LiteralPath "$PSScriptRoot/Installer.iss" -Pattern '^AppVersion=(.+)$').Matches[0].Groups[1].Value
+    $project = if ($version -match '-beta\.') { 'WinUI/ShiftSync.WinUI.csproj' } else { 'Desktop/ShiftSyncDesktop.csproj' }
+    dotnet publish "$PSScriptRoot/$project" -c Release -r win-x64 --self-contained true -o $payload '-p:RestoreSources=https://api.nuget.org/v3/index.json'
+    Assert-BuildStep 'Shift Sync app build'
     Copy-Item -LiteralPath "$PSScriptRoot/Apply-Update.ps1" -Destination $payload
     if ($PreviousPayload) {
         $version = (Select-String -LiteralPath "$PSScriptRoot/Installer.iss" -Pattern '^AppVersion=(.+)$').Matches[0].Groups[1].Value

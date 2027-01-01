@@ -17,7 +17,8 @@ WizardStyle=modern
 SetupIconFile=ShiftSync.ico
 UninstallDisplayIcon={app}\ShiftSyncDesktop.exe
 AppMutex=LocalShiftSyncDesktop
-CloseApplications=no
+CloseApplications=yes
+RestartApplications=no
 OutputDir=..
 OutputBaseFilename=ShiftSync-Setup
 Compression=lzma2
@@ -26,6 +27,8 @@ SolidCompression=yes
 [InstallDelete]
 Type: files; Name: "{app}\ShiftSync.update-pending"
 Type: files; Name: "{app}\ShiftSync.update-pending.tmp"
+Type: files; Name: "{autoprograms}\Shift Sync Revolution (Beta).lnk"
+Type: files; Name: "{app}\Revolution\ShiftSync.WinUI.exe"
 
 [Files]
 Source: "{#PayloadPath}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -33,8 +36,6 @@ Source: "{#BootstrapPath}"; DestName: "WebView2Setup.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\Shift Sync"; Filename: "{app}\ShiftSyncDesktop.exe"
-
-Name: "{autoprograms}\Shift Sync Revolution (Beta)"; Filename: "{app}\Revolution\ShiftSync.WinUI.exe"
 
 [Run]
 Filename: "{app}\ShiftSyncDesktop.exe"; Description: "Open Shift Sync"; Flags: nowait postinstall skipifsilent
@@ -56,6 +57,8 @@ var
   ExitCode: Integer;
 begin
   Result := '';
+  if FileExists(ExpandConstant('{app}\ShiftSyncDesktop.exe')) then
+    Exec(ExpandConstant('{app}\ShiftSyncDesktop.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
   if HasWebView2 then
     Exit;
   ExtractTemporaryFile('WebView2Setup.exe');
