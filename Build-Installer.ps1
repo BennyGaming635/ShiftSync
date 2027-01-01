@@ -69,6 +69,11 @@ try {
     $project = if ($version -match '-beta\.') { 'WinUI/ShiftSync.WinUI.csproj' } else { 'Desktop/ShiftSyncDesktop.csproj' }
     dotnet publish "$PSScriptRoot/$project" -c Release -r win-x64 --self-contained true -o $payload '-p:RestoreSources=https://api.nuget.org/v3/index.json'
     Assert-BuildStep 'Shift Sync app build'
+    if ($project -like 'WinUI/*') {
+        # Unpackaged WinUI resolves App.xaml through the executable's resource index.
+        $resourceIndex = Join-Path $PSScriptRoot 'WinUI/bin/Release/net8.0-windows10.0.19041.0/win-x64/ShiftSyncDesktop.pri'
+        Copy-Item -LiteralPath $resourceIndex -Destination $payload -Force
+    }
     Copy-Item -LiteralPath "$PSScriptRoot/Apply-Update.ps1" -Destination $payload
     if ($PreviousPayload) {
         $version = (Select-String -LiteralPath "$PSScriptRoot/Installer.iss" -Pattern '^AppVersion=(.+)$').Matches[0].Groups[1].Value
