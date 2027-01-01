@@ -141,7 +141,7 @@ desktop?.addEventListener('message', event => {
     el('performUpdate').disabled = false;
   }
 });
-setInterval(() => { if (el('updateDialog').open) refresh(); }, 1000);
+setInterval(() => { if (el('updateDialog').open || el('secureSyncDialog').open) refresh(); }, 1000);
 
 function renderAmounts() {
   const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
@@ -351,6 +351,7 @@ function render(data) {
   renderHolidays();
   renderAmounts();
   renderUpdates(data.updates);
+  renderSecureSync(data.secure_sync, data.features?.secure_sync);
   put('holidayUpdate', data.settings.country === 'NZ' ? 'Includes published New Zealand holidays for 2026 and 2027.' : data.holiday_refreshing ? 'Checking Fair Work for published dates…' :
     data.results.holidays || 'Fair Work dates are checked daily when enabled.');
   el('refreshHolidays').disabled = data.holiday_refreshing;
@@ -579,6 +580,85 @@ form.onsubmit = async event => {
   }
 };
 
+
+function renderSecureSync(sync, available) {
+  if (!sync) return;
+  el('secureSetup').hidden = sync.linked || !available;
+  el('secureLinked').hidden = !sync.linked;
+  el('secureConflict').hidden = !sync.conflict;
+  put('secureConflictText',sync.conflict || '');
+  put('secureLastSync',sync.last_sync ? 'Last synced '+at(sync.last_sync) : '');
+  for (const id of ['secureCheck','secureReveal','secureDisconnect','secureUseLocal','secureUseRemote'])
+    el(id).disabled = sync.syncing;
+  if (!available) el('secureCheck').disabled = true;
+  put('secureStatusMessage',!available ? 'SecureSync is unavailable in this build. Local backup is available.' :
+    sync.syncing ? 'Syncing encrypted snapshot…' : sync.message || '');
+}
+el('openSecureSync').onclick = () => {
+  el('settingsDialog').close();
+  renderSecureSync(current.secure_sync,current.features?.secure_sync);
+  el('secureSyncDialog').showModal();
+};
+function clearSecureFields() {
+  el('secureJoinKey').value = '';
+  el('secureReplace').checked = false;
+  el('secureConflictConfirm').checked = false;
+  el('secureKey').value = '';
+  el('secureKeyPanel').hidden = true;
+}
+el('secureSyncDialog').addEventListener('close', clearSecureFields);
+el('secureLocalBackup').onclick = () => {el('secureSyncDialog').close();el('openBackups').click();};
+async function runSecureAction(action) {
+  if (busy) return;
+  if (['local','remote'].includes(action) && !el('secureConflictConfirm').checked) {
+    put('secureStatusMessage','Confirm which copy you want to replace.');
+    return;
+  }
+  const data = {action};
+  if (action === 'join') {
+    data.key = el('secureJoinKey').value;
+    data.replace = el('secureReplace').checked;
+  }
+  busy = true;
+  requestVersion++;
+  put('secureStatusMessage','Working…');
+  try {
+    const response = await localRequest('/secure-sync', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    renderSecureSync(result.secure_sync,current.features?.secure_sync);
+    if (action === 'disconnect') clearSecureFields();
+    if (action === 'join') {
+      el('secureJoinKey').value = '';
+      el('secureReplace').checked = false;
+    }
+    if (result.recovery_key && el('secureSyncDialog').open) {
+      el('secureKey').value = result.recovery_key;
+      el('secureKeyPanel').hidden = false;
+      el('secureKey').select();
+    }
+    if (['local','remote'].includes(action)) el('secureConflictConfirm').checked = false;
+  } catch(error) {
+    put('secureStatusMessage',error.message);
+    return;
+  } finally { busy = false; }
+  await refresh();
+}
+for (const [id,action] of Object.entries({secureCreate:'create',secureJoin:'join',secureCheck:'sync',
+    secureReveal:'reveal',secureDisconnect:'disconnect',secureUseLocal:'local',secureUseRemote:'remote'})) {
+  el(id).onclick = () => runSecureAction(action);
+}
+el('secureCopyKey').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(el('secureKey').value);
+    put('secureStatusMessage','Recovery key copied.');
+  } catch {
+    el('secureKey').select();
+    put('secureStatusMessage','Select and copy your recovery key.');
+  }
+};
 el('openBackups').onclick = () => {
   el('settingsDialog').close();
   el('backupPassphrase').value = '';

@@ -86,3 +86,23 @@ The publishing job uses a separate signing key in the main-only
 **release-publishing** environment. The offline release key is not shared with
 GitHub. A matching cached installer payload enables a small incremental
 package. Every release also includes the full installer.
+
+## SecureSync service
+
+The versioned binary snapshot API lives in **securesync-api** and uses a private
+Vercel Blob store. Deploy that directory with the Vercel CLI. Provision the
+private store in the target project's production environment, then verify
+**/api/health** returns a ready response. Keep preview and production storage
+separate. Production limits bursts on **/api/vault** through Vercel Firewall.
+
+The desktop client derives separate encryption and access material from
+the device-generated recovery key. Only the derived access credential and
+encrypted snapshot reach the service. The client keeps the original recovery
+key in Windows DPAPI. Vault writes are conditional on an ETag. A future
+mobile client would need the same envelope and key derivation plus its own
+platform key store.
+
+Use **SHIFTSYNC_SECURESYNC_ENDPOINT** to point a test build at a separate HTTPS
+service. **SHIFTSYNC_DISABLE_FEATURES** accepts a comma-separated list of
+`forecast`, `greeting`, and `secure_sync`. An unavailable SecureSync endpoint
+leaves the local backup flow available.

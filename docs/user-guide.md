@@ -85,3 +85,24 @@ During setup, choose **Create simple workbook** to save a new tracker in Downloa
 In **Settings → Backup and restore**, enter a passphrase of at least 12 characters and download the backup. It contains both country profiles, work records, settings, and pay snapshots. Keep the passphrase separately. The app cannot recover it.
 
 To restore, choose the backup file, enter its passphrase, and confirm replacement. The process pauses automatic Calendar and Excel writes. Apple sign-in, MyJob session cookies, private feed URLs, and Excel workbook files are excluded from the archive.
+## SecureSync Beta
+
+Open **Settings → SecureSync** and choose **Enable SecureSync**. Save the
+recovery key somewhere private. On the second device, open the same screen,
+choose **Connect to an existing vault**, then enter the key and confirm
+replacement of that device's Shift Sync work data.
+
+During normal use the desktop app checks for changes every five minutes while
+it is running. You can check immediately with **Sync now**. If both devices
+changed since their last sync, choose which copy to keep. Saving a local backup
+first lets you retain both copies while deciding.
+
+The encrypted snapshot includes roster and worked hours, breaks, holidays, pay
+snapshots, and shared settings. MyJob and iCloud sign-ins, private roster feed
+URLs, Excel workbook files, local sync history, and device-specific update
+preferences remain on their devices. Download a passphrase-protected file from
+**Backup and restore** if you prefer offline recovery.
+
+A connected Windows device can reveal its recovery key. If you lose the key
+and access to every connected device, Shift Sync cannot decrypt the online
+snapshot for you. Disconnecting clears the connection on that device.
