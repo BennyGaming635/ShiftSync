@@ -9,8 +9,8 @@ from urllib.request import Request
 from network_policy import open_https
 from secure_vault import MAX_SNAPSHOT, material, open_snapshot, seal_snapshot
 
-# Filled by a verified production deployment. Local development can set an HTTPS URL.
-PRODUCTION_ENDPOINT = ''
+# Local development can point at a separate HTTPS deployment.
+PRODUCTION_ENDPOINT = 'https://shiftsync-securesync.vercel.app'
 UNCHANGED = object()
 
 

@@ -141,7 +141,7 @@ desktop?.addEventListener('message', event => {
     el('performUpdate').disabled = false;
   }
 });
-setInterval(() => { if (el('updateDialog').open) refresh(); }, 1000);
+setInterval(() => { if (el('updateDialog').open || el('secureSyncDialog').open) refresh(); }, 1000);
 
 function renderAmounts() {
   const weeks = [...new Set([...Object.keys(current.pay_amounts || {}), ...Object.keys(current.reconciliation || {})])].sort().reverse();
@@ -640,11 +640,11 @@ async function runSecureAction(action) {
       el('secureKey').select();
     }
     if (['local','remote'].includes(action)) el('secureConflictConfirm').checked = false;
-    busy = false;
-    await refresh();
   } catch(error) {
     put('secureStatusMessage',error.message);
+    return;
   } finally { busy = false; }
+  await refresh();
 }
 for (const [id,action] of Object.entries({secureCreate:'create',secureJoin:'join',secureCheck:'sync',
     secureReveal:'reveal',secureDisconnect:'disconnect',secureUseLocal:'local',secureUseRemote:'remote'})) {
