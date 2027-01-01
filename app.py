@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
+from forecast import forecast_week
+from feature_flags import feature_flags
 from portable_backup import MAX_BYTES, seal, unseal
 from network_policy import https_url, open_https
 from uuid import uuid4
@@ -44,7 +46,7 @@ ORIGIN = f'http://127.0.0.1:{PORT}'
 NATIVE_TOKEN = os.environ.get('SHIFTSYNC_NATIVE_TOKEN', '')
 SESSION_TOKEN = os.environ.get('SHIFTSYNC_SESSION_TOKEN') or secrets.token_urlsafe(32)
 LIMIT = 1024 * 1024
-DEFAULT = dict(update_channel='beta' if '-beta.' in VERSION else 'reg', url='https://myrestaurant.mcdonalds.com.au/',
+DEFAULT = dict(display_name='', update_channel='beta' if '-beta.' in VERSION else 'reg', url='https://myrestaurant.mcdonalds.com.au/',
                feed='', zone='Australia/Adelaide', interval=30, holiday='', jurisdiction='SA', holiday_areas=[],
                excel=False, calendar=False, name='Work Shifts', meal_minutes=30, long_shift='two_rests',
                alerts=True, work_review_reminders=True, onboarded=False, combo_reminders=True, combo_lead=30, holiday_refresh=True,
@@ -955,6 +957,16 @@ def status():
     cards = []
     combos = combo_notes(shifts, zone())
     actuals, punch_review = pay_actuals()
+    flags = feature_flags()
+    forecast = None
+    if flags['forecast']:
+        try:
+            week, combined, forecast = forecast_week(shifts, actuals, settings, roster_state['overrides'],
+                                                       zone(), datetime.now(timezone.utc))
+            estimate = money_preview(workbook_path(), {week: combined}).get(week, {}) if any(combined['inputs']) else {}
+            forecast.update(estimate=estimate.get('gross'), note=estimate.get('missing', ''))
+        except ValueError as error:
+            forecast = {'note': str(error)}
     display_shifts = {item['uid']: item for item in shifts}
     for uid, entry in actuals.items():
         if uid not in display_shifts:
@@ -981,7 +993,7 @@ def status():
     compared = {week: entry for week, entry in payslips.items() if week not in closed}
     compared.update({week: row['payslip'] for week, row in closed.items() if row['payslip'] is not None})
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in compared.items()}
-    return dict(app='Shift Sync', updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
+    return dict(app='Shift Sync', features=flags, forecast=forecast, updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
                          'current': VERSION, 'home': RELEASES, 'channel': settings['update_channel']}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
@@ -1195,6 +1207,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/settings':
                 updated = settings | {k: v for k, v in payload.items() if k in DEFAULT and k not in (
                     'roster_page', 'punches_page', 'stores', 'tracker_file', 'country', 'country_profiles', 'update_channel')}
+                name = updated['display_name']
+                if not isinstance(name, str) or len(name.strip()) > 50 or any(ord(char) < 32 for char in name):
+                    raise ValueError('Enter a name of up to 50 characters.')
+                updated['display_name'] = name.strip()
                 if not updated['feed'] and not payload.get('clear_feed'):
                     updated['feed'] = settings['feed']
                 if not valid_portal(updated['url']):
