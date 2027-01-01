@@ -3,7 +3,8 @@
 const el = id => document.getElementById(id);
 const put = (id, value) => { el(id).textContent = value; };
 const desktop = window.chrome?.webview;
-if (window.shiftSyncRevolution === true) {
+const revolution = window.shiftSyncRevolution === true;
+if (revolution) {
   document.documentElement.classList.add('revolution');
   el('revolutionBanner').hidden = false;
 }
@@ -31,6 +32,7 @@ el('downloadCalendar').onclick = async event => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 const form = el('settingsForm');
+if (revolution) el('settingsView').append(form);
 const destinations = {roster:'MyJob roster', punches:'MyJob punches', calendar:'Apple Calendar', excel:'Excel', holidays:'Public holidays'};
 const views = ['roster','punch','pay','activity'];
 const dateFormat = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
@@ -390,7 +392,7 @@ function render(data) {
   const historyRow = row =>
     item(destinations[row.destination], (row.success ? '' : 'Failed · ') + row.message, row.time);
   el('historyList').replaceChildren(...data.history.map(historyRow));
-  if (window.shiftSyncRevolution === true) {
+  if (revolution) {
     const recent = el('revolutionRecent');
     recent.replaceChildren(...data.history.slice(0, 3).map(historyRow));
     if (!data.history.length) recent.textContent = 'No sync attempts recorded yet.';
@@ -516,6 +518,10 @@ el('setupNext').onclick = async () => {
 };
 
 function showView(view) {
+  const settings = view === 'settings';
+  el('settingsView').hidden = !settings;
+  if (settings) el('settingsButton').setAttribute('aria-current', 'page');
+  else el('settingsButton').removeAttribute('aria-current');
   for (const name of views) {
     el(name + 'View').hidden = name !== view;
     const tab = document.querySelector('[data-view="' + name + '"]');
@@ -531,6 +537,7 @@ for (const control of document.querySelectorAll('[data-close]')) {
   control.onclick = () => el(control.dataset.close).close();
 }
 el('settingsButton').onclick = () => {
+  if (!current || (revolution && !el('settingsView').hidden)) return;
   form.elements.jurisdiction.replaceChildren(...Object.entries(current.jurisdictions)
     .map(([code, info]) => new Option(info[0], code)));
   for (const [key, value] of Object.entries(current.settings)) {
@@ -545,7 +552,12 @@ el('settingsButton').onclick = () => {
   holidayAreas = [...current.settings.holiday_areas];
   renderHolidayAreas();
   put('settingsError','');
-  el('settingsDialog').showModal();
+  if (revolution) {
+    showView('settings');
+    el('settingsTitle').focus();
+  } else {
+    el('settingsDialog').showModal();
+  }
 };
 function renderHolidayAreas() {
   const choices = current.holiday_regions[form.elements.jurisdiction.value];

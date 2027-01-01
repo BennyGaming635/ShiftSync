@@ -83,6 +83,18 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 }
 @media(max-width:890px){.revolution #dashboard:not([hidden]){grid-template-columns:150px minmax(0,1fr)}.revolution .workspace-title .actions{flex-wrap:wrap}}
 @media(max-width:690px){.revolution #dashboard:not([hidden]){grid-template-columns:1fr}.revolution .app-bar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;gap:6px;border-right:0}.revolution .app-bar .tabs{display:flex;flex-wrap:wrap;width:auto}.revolution .app-bar #settingsButton{margin:0}.revolution .overview-grid{grid-template-columns:1fr}}
+
+.settings-group-title{display:none}
+.revolution .app-bar #settingsButton[aria-current]{background:var(--blue);font-weight:600}
+.revolution .app-bar #settingsButton[aria-current]::before{content:'';position:absolute;left:0;height:17px;width:3px;border-radius:3px;background:var(--accent)}
+.rev-settings .settings-group{min-width:0;margin-bottom:12px;padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.rev-settings .settings-group-title{display:block;margin-bottom:10px;font-size:1.05rem}
+.rev-settings label{color:var(--ink)}
+.rev-settings input:not([type=checkbox]),.rev-settings select,.rev-settings textarea{background:var(--bg);color:var(--ink);border-color:var(--line)}
+.rev-settings details.options{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+.rev-settings .settings-actions{margin-top:12px}
+.rev-settings #settingsError:empty{display:none}
+@media(max-width:520px){.rev-settings .fields{grid-template-columns:1fr}}
 </style>
 <script src="/today.js" defer></script>
 <script src="/ui.js" defer></script>
@@ -210,6 +222,10 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
     </details></section>
   </section>
 
+  <section id="settingsView" class="rev-settings" hidden aria-labelledby="settingsTitle">
+    <header class="workspace-title"><h1 id="settingsTitle" tabindex="-1">Settings</h1></header>
+  </section>
+
   <section id="activityView" hidden>
     <section class="card">
       <div class="section-head"><h2>Roster changes</h2><button id="readAlerts">Mark all as read</button></div>
@@ -317,52 +333,69 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 <dialog id="settingsDialog">
   <div class="section-head"><h2>Settings</h2><button type="button" data-close="settingsDialog">Close</button></div>
   <form id="settingsForm">
-    <label>Display name <input name="display_name" maxlength="50" autocomplete="given-name"></label>
-    <div class="fields">
-      <label>Default meal break (minutes) <input name="meal_minutes" type="number" min="30" max="60" required></label>
-      <label>Shifts of 9 hours or more <select name="long_shift"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label>
-      <label>Roster time zone <input name="zone" required></label>
-      <label>iCloud calendar name <input name="name" required></label>
-      <label>Work state or territory <select name="jurisdiction" required></select></label>
-    </div>
-    <details class="options"><summary>Break table</summary>
-      <div class="table"><table><thead><tr><th>Shift length</th><th>Paid rest breaks</th><th>Unpaid meal breaks</th></tr></thead>
-      <tbody><tr><td>Under 4 hours</td><td>None</td><td>None</td></tr><tr><td>4 to under 5 hours</td><td>1 × 10 min</td><td>None</td></tr>
-      <tr><td>5 to under 9 hours</td><td>1 × 10 min</td><td>1 × 30–60 min</td></tr>
-      <tr><td>9 hours or more</td><td>2 × 10 min<br>or 1 × 10 min</td><td>1 × 30–60 min<br>or 2 × 30–60 min</td></tr></tbody></table></div>
-    </details>
-    <details class="options" id="holidayAreaOptions"><summary>Local holiday areas</summary>
-      <p>Choose any published holiday areas that cover your workplace.</p>
-      <label>Find an area <input id="holidayAreaInput" list="holidayAreaChoices" autocomplete="off"><datalist id="holidayAreaChoices"></datalist></label>
-      <button id="addHolidayArea" type="button">Add area</button>
-      <div id="holidayAreaList" class="holiday-area-list"></div>
-      <p id="holidayAreaError" class="error" role="status"></p>
-    </details>
-    <label id="nzObservationOption" hidden>Weekend public holidays <select name="nz_observation"><option value="observed">Use observed weekday</option><option value="actual">Use actual weekend date</option></select></label>
-    <label>Extra public holidays <textarea name="holiday" placeholder="YYYY-MM-DD or YYYY-MM-DD 19:00-24:00"></textarea></label>
-    <label><input type="checkbox" name="alerts"> Show Windows alerts for roster changes</label>
-    <label><input type="checkbox" name="work_review_reminders"> Remind me once after a shift that needs review</label>
-    <label><input type="checkbox" name="combo_reminders"> Remind me before the first segment of a combo shift</label>
-    <label>Combo reminder lead time (minutes) <input name="combo_lead" type="number" min="5" max="240" required></label>
-    <label id="holidayRefreshOption"><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>
-    <label id="startupOption" hidden><input type="checkbox" id="startWithWindows"> Start Shift Sync with Windows</label>
-    <label><input type="checkbox" name="calendar"> Sync Apple Calendar automatically</label>
-    <label><input type="checkbox" name="excel"> Update the Excel tracker automatically</label>
-    <details class="options"><summary>Roster connection</summary>
-      <label>MyJob URL <input name="url" type="url" required></label><label>Refresh interval in minutes <input name="interval" type="number" min="5" max="1440" required></label>
-      <label>Private roster feed <input name="feed" placeholder="HTTPS or webcal URL" autocomplete="off"></label>
-      <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
-    </details>
-    <details class="options"><summary>App updates</summary>
-      <label>Update channel <select id="updateChannel"><option value="reg">Regular</option><option value="beta">Beta</option></select></label>
-      <p>Regular releases are scheduled weekly, with urgent security patches as needed. Beta gets nightly builds. Changing channels takes effect immediately.</p>
-      <p id="versionStatus"></p><p id="releaseNotes" class="shift-details"></p>
-      <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><button id="installUpdate" type="button" class="primary" hidden>View update</button></div>
-      <button id="forgetUpdateToken" type="button" hidden>Remove old update token</button>
-      <p id="updateError" class="error" role="status"></p>
-    </details>
+    <section class="settings-group">
+      <h2 class="settings-group-title">Profile and work region</h2>
+      <label>Display name <input name="display_name" maxlength="50" autocomplete="given-name"></label>
+      <div class="fields">
+        <label>Roster time zone <input name="zone" required></label>
+        <label>Work state or territory <select name="jurisdiction" required></select></label>
+      </div>
+      <details class="options" id="holidayAreaOptions"><summary>Local holiday areas</summary>
+        <p>Choose any published holiday areas that cover your workplace.</p>
+        <label>Find an area <input id="holidayAreaInput" list="holidayAreaChoices" autocomplete="off"><datalist id="holidayAreaChoices"></datalist></label>
+        <button id="addHolidayArea" type="button">Add area</button>
+        <div id="holidayAreaList" class="holiday-area-list"></div>
+        <p id="holidayAreaError" class="error" role="status"></p>
+      </details>
+      <label id="nzObservationOption" hidden>Weekend public holidays <select name="nz_observation"><option value="observed">Use observed weekday</option><option value="actual">Use actual weekend date</option></select></label>
+      <label>Extra public holidays <textarea name="holiday" placeholder="YYYY-MM-DD or YYYY-MM-DD 19:00-24:00"></textarea></label>
+    </section>
+    <section class="settings-group">
+      <h2 class="settings-group-title">Breaks</h2>
+      <div class="fields">
+        <label>Default meal break (minutes) <input name="meal_minutes" type="number" min="30" max="60" required></label>
+        <label>Shifts of 9 hours or more <select name="long_shift"><option value="two_rests">2 paid rests and 1 meal</option><option value="two_meals">1 paid rest and 2 meals</option></select></label>
+      </div>
+      <details class="options"><summary>Break table</summary>
+        <div class="table"><table><thead><tr><th>Shift length</th><th>Paid rest breaks</th><th>Unpaid meal breaks</th></tr></thead>
+        <tbody><tr><td>Under 4 hours</td><td>None</td><td>None</td></tr><tr><td>4 to under 5 hours</td><td>1 × 10 min</td><td>None</td></tr>
+        <tr><td>5 to under 9 hours</td><td>1 × 10 min</td><td>1 × 30–60 min</td></tr>
+        <tr><td>9 hours or more</td><td>2 × 10 min<br>or 1 × 10 min</td><td>1 × 30–60 min<br>or 2 × 30–60 min</td></tr></tbody></table></div>
+      </details>
+    </section>
+    <section class="settings-group">
+      <h2 class="settings-group-title">Notifications and startup</h2>
+      <label><input type="checkbox" name="alerts"> Show Windows alerts for roster changes</label>
+      <label><input type="checkbox" name="work_review_reminders"> Remind me once after a shift that needs review</label>
+      <label><input type="checkbox" name="combo_reminders"> Remind me before the first segment of a combo shift</label>
+      <label>Combo reminder lead time (minutes) <input name="combo_lead" type="number" min="5" max="240" required></label>
+      <label id="holidayRefreshOption"><input type="checkbox" name="holiday_refresh"> Check official holiday dates daily</label>
+      <label id="startupOption" hidden><input type="checkbox" id="startWithWindows"> Start Shift Sync with Windows</label>
+    </section>
+    <section class="settings-group">
+      <h2 class="settings-group-title">Connections and data</h2>
+        <label>iCloud calendar name <input name="name" required></label>
+      <label><input type="checkbox" name="calendar"> Sync Apple Calendar automatically</label>
+      <label><input type="checkbox" name="excel"> Update the Excel tracker automatically</label>
+      <details class="options"><summary>Roster connection</summary>
+        <label>MyJob URL <input name="url" type="url" required></label><label>Refresh interval in minutes <input name="interval" type="number" min="5" max="1440" required></label>
+        <label>Private roster feed <input name="feed" placeholder="HTTPS or webcal URL" autocomplete="off"></label>
+        <label><input type="checkbox" name="clear_feed"> Remove saved feed</label><p id="feedStatus"></p>
+      </details>
+    </section>
+    <section class="settings-group">
+      <h2 class="settings-group-title">Updates</h2>
+      <details class="options"><summary>App updates</summary>
+        <label>Update channel <select id="updateChannel"><option value="reg">Regular</option><option value="beta">Beta</option></select></label>
+        <p>Regular releases are scheduled weekly, with urgent security patches as needed. Beta gets nightly builds. Changing channels takes effect immediately.</p>
+        <p id="versionStatus"></p><p id="releaseNotes" class="shift-details"></p>
+        <div class="actions"><button id="checkUpdates" type="button">Check GitHub now</button><a id="releaseLink" class="button" target="_blank" rel="noopener" hidden>Open GitHub release</a><button id="installUpdate" type="button" class="primary" hidden>View update</button></div>
+        <button id="forgetUpdateToken" type="button" hidden>Remove old update token</button>
+        <p id="updateError" class="error" role="status"></p>
+      </details>
+    </section>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="openBackups" type="button">Backup and restore</button><button id="openSecureSync" type="button">SecureSync</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
+    <div class="actions settings-actions"><button class="primary" type="submit">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="openBackups" type="button">Backup and restore</button><button id="openSecureSync" type="button">SecureSync</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
   </form>
 </dialog>
 
