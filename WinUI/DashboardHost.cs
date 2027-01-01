@@ -10,16 +10,16 @@ namespace ShiftSync.Native;
 
 internal sealed class DashboardHost
 {
-    private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(105) };
     private Process engine;
     private Uri origin;
     private string native;
 
-    public async Task Open(WebView2 view)
+    public async Task Open(WebView2 view, Func<System.Text.Json.JsonElement, Task> receive)
     {
-        var directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "engine"));
+        var directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "engine"));
         var executable = Path.Combine(directory, "ShiftSyncEngine.exe");
-        if (!File.Exists(executable)) throw new InvalidOperationException("Copy the packaged engine folder beside the preview executable.");
+        if (!File.Exists(executable)) throw new InvalidOperationException("The packaged Shift Sync engine is missing. Run Setup to repair the installation.");
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -28,11 +28,10 @@ internal sealed class DashboardHost
         string session = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         native = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
-        start.Environment["SHIFTSYNC_WINUI_PREVIEW"] = "1";
         start.Environment["SHIFTSYNC_PORT"] = port.ToString();
         start.Environment["SHIFTSYNC_SESSION_TOKEN"] = session;
         start.Environment["SHIFTSYNC_NATIVE_TOKEN"] = native;
-        start.Environment["SHIFTSYNC_HOME"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShiftSync", "WinUIPreview");
+        start.Environment["SHIFTSYNC_HOME"] = DataHome();
         engine = Process.Start(start) ?? throw new InvalidOperationException("The local engine did not start.");
         for (int attempt = 0; ; attempt++)
         {
@@ -48,7 +47,13 @@ internal sealed class DashboardHost
         {
             if (Local(e.Request.Uri)) e.Request.Headers.SetHeader("X-ShiftSync-Session", session);
         };
-        await core.AddScriptToExecuteOnDocumentCreatedAsync("window.shiftSyncRevolution = true;");
+        await core.AddScriptToExecuteOnDocumentCreatedAsync("window.shiftSyncRevolution = true; window.shiftSyncInstalled = true; window.shiftSyncNativeNavigation = true;");
+        core.WebMessageReceived += async (_, message) =>
+        {
+            if (!Local(message.Source)) return;
+            using var json = System.Text.Json.JsonDocument.Parse(message.WebMessageAsJson);
+            await receive(json.RootElement);
+        };
         view.Source = origin;
     }
 
@@ -68,6 +73,18 @@ internal sealed class DashboardHost
         return document.RootElement.Clone();
     }
 
+    internal int EngineId => engine?.Id ?? 0;
+    internal static string DataRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShiftSync", "Data");
+
+    private static string DataHome()
+    {
+        var preview = Path.Combine(Path.GetDirectoryName(DataRoot), "WinUIPreview");
+        if (!Directory.Exists(DataRoot) && Directory.Exists(preview))
+            Directory.Move(preview, DataRoot);
+        return DataRoot;
+    }
+
     private bool Local(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.GetLeftPart(UriPartial.Authority) == origin.GetLeftPart(UriPartial.Authority);
 
@@ -77,8 +94,15 @@ internal sealed class DashboardHost
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(origin, "native/stop"));
         request.Headers.Add("X-ShiftSync-Native", native);
         request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
-        try { using var response = await http.SendAsync(request); }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try { using var response = await http.SendAsync(request, timeout.Token); }
         catch (HttpRequestException) { }
         catch (OperationCanceledException) { }
+        if (!await Task.Run(() => engine.WaitForExit(5000)))
+        {
+            engine.Kill();
+            await engine.WaitForExitAsync();
+        }
+        engine.Dispose();
     }
 }

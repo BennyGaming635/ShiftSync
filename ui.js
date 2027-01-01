@@ -6,6 +6,12 @@ const desktop = window.chrome?.webview;
 const revolution = window.shiftSyncRevolution === true;
 if (revolution) {
   document.documentElement.classList.add('revolution');
+  if (window.shiftSyncNativeNavigation) {
+    document.documentElement.classList.add('native-navigation');
+    const dashboard = el('dashboard');
+    new MutationObserver(() => desktop.postMessage({action:'navigation-visible',visible:!dashboard.hidden}))
+      .observe(dashboard,{attributes:true,attributeFilter:['hidden']});
+  }
   el('revolutionBanner').hidden = false;
 }
 el('revolutionActivity').onclick = () => showView('activity');
@@ -529,6 +535,7 @@ function showView(view) {
     else tab.removeAttribute('aria-current');
   }
   if (view === 'roster' && current) renderWeek();
+  if (window.shiftSyncNativeNavigation) desktop.postMessage({action:'navigation-selection',view});
 }
 for (const control of document.querySelectorAll('[data-view]')) {
   control.onclick = () => showView(control.dataset.view);
@@ -805,6 +812,11 @@ function pullRoster() {
 }
 el('pull').onclick = pullRoster;
 desktop?.addEventListener('message', async ({data}) => {
+  if (data.open_view) {
+    if (data.open_view === 'settings') el('settingsButton').click();
+    else if (views.includes(data.open_view)) showView(data.open_view);
+    return;
+  }
   if (data.review_shift || data.break_timer_updated) {
     await refresh();
     if (data.review_shift) {
