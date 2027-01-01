@@ -229,6 +229,33 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 </dialog>
 </main>
 
+<dialog id="secureSyncDialog" aria-labelledby="secureSyncTitle">
+  <div class="section-head"><h2 id="secureSyncTitle">SecureSync</h2><button type="button" data-close="secureSyncDialog">Close</button></div>
+  <p>Sync your roster, worked hours, and pay history across devices. Shift Sync encrypts the data before sending it. Sign-ins and Excel files stay on this device.</p>
+  <section id="secureSetup">
+    <p>Save your recovery key somewhere private. If you lose the key and all connected devices, the online copy can’t be recovered.</p>
+    <div class="actions"><button id="secureCreate" class="primary">Enable SecureSync</button></div>
+    <details class="options"><summary>Connect to an existing vault</summary>
+      <label>Recovery key <input id="secureJoinKey" type="password" autocomplete="off" spellcheck="false" maxlength="60"></label>
+      <label><input id="secureReplace" type="checkbox"> Replace this device’s Shift Sync data with the vault copy</label>
+      <button id="secureJoin">Connect device</button>
+    </details>
+  </section>
+  <section id="secureLinked" hidden>
+    <p id="secureLastSync"></p>
+    <div class="actions"><button id="secureCheck">Sync now</button><button id="secureReveal">Show recovery key</button><button id="secureDisconnect">Disconnect device</button></div>
+    <div id="secureConflict" hidden>
+      <p id="secureConflictText"></p>
+      <label><input id="secureConflictConfirm" type="checkbox"> I’m ready to replace one copy</label>
+      <div class="actions"><button id="secureUseLocal">Keep this device’s copy</button><button id="secureUseRemote">Keep online copy</button></div>
+    </div>
+  </section>
+  <div id="secureKeyPanel" hidden><label>Your recovery key <input id="secureKey" readonly spellcheck="false" autocomplete="off"></label>
+    <button id="secureCopyKey">Copy key</button>
+  </div>
+  <p id="secureStatusMessage" role="status"></p>
+  <button id="secureLocalBackup">Use local backup instead</button>
+</dialog>
 <dialog id="backupDialog" aria-labelledby="backupTitle">
   <div class="section-head"><h2 id="backupTitle">Backup and restore</h2><button type="button" data-close="backupDialog">Close</button></div>
   <p>Back up work history, settings, and pay snapshots from both country profiles. Sign-ins, private feed links, and Excel files stay on this PC.</p>
@@ -290,7 +317,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
       <p id="updateError" class="error" role="status"></p>
     </details>
     <p id="settingsError" role="status" class="error"></p>
-    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="openBackups" type="button">Backup and restore</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
+    <div class="actions"><button class="primary">Save settings</button><button id="importOpen" type="button">Import roster</button><button id="storesOpen" type="button">Store settings</button><button id="openBackups" type="button">Backup and restore</button><button id="openSecureSync" type="button">SecureSync</button><button id="restartSetup" type="button">Run setup again</button><button id="changeCountry" type="button">Change country</button><button id="switchTracker" type="button">Set up Excel</button></div>
   </form>
 </dialog>
 
