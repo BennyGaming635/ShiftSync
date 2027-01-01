@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 
 export const maxSnapshot = 3 * 1024 * 1024;
@@ -59,15 +57,22 @@ export function createHandler(storage = { get, put }) {
     try {
       if (request.method === 'GET') {
         const previous = request.headers['if-none-match'];
-        const blob = await storage.get(file, { access: 'private', useCache: false,
+        const blob = await storage.get(file, { access: 'private', useCache: false, headers: { 'Accept-Encoding': 'identity' },
           ...(typeof previous === 'string' && revision.test(previous) ? { ifNoneMatch: previous } : {}) });
         if (!blob) return reply(response, 404);
         response.setHeader('ETag', blob.blob.etag);
         if (blob.statusCode === 304) return reply(response, 304);
-        if (blob.blob.size > maxSnapshot) return reply(response, 502, 'Vault size exceeds its limit.');
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of blob.stream) {
+          size += chunk.length;
+          if (size > maxSnapshot) return reply(response, 502, 'Vault size exceeds its limit.');
+          chunks.push(chunk);
+        }
+        if (size < header.length + 28) return reply(response, 502, 'Vault contents are incomplete.');
         response.setHeader('Content-Type', 'application/octet-stream');
-        response.setHeader('Content-Length', blob.blob.size);
-        await pipeline(Readable.fromWeb(blob.stream), response);
+        response.setHeader('Content-Length', size);
+        response.end(Buffer.concat(chunks, size));
         return;
       }
       const condition = requestCondition(request.headers);

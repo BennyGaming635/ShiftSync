@@ -14,7 +14,7 @@ test('encrypted vaults enforce credential isolation and conditional writes', asy
       const object = items.get(path);
       if (!object) return null;
       if (options.ifNoneMatch === object.etag) return { statusCode: 304, blob: object };
-      return { statusCode: 200, blob: object,
+      return { statusCode: 200, blob: { ...object, size: 0 },
         stream: new ReadableStream({ start(controller) { controller.enqueue(object.data); controller.close(); } }) };
     },
     async put(path, data, options) {
