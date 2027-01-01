@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Shift Sync brings MyJob rosters, time punches, Apple Calendar and Excel pay estimates together in a local Windows app.">
+  <meta name="theme-color" content="#f5f1e9">
+  <title>Shift Sync — Rosters, time punches and pay</title>
+  <link rel="icon" href="/ShiftSync.ico">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap nav-row">
+    <a class="brand" href="/"><img src="/ShiftSync.ico" width="30" height="30" alt="">Shift Sync</a>
+    <nav aria-label="Main"><a href="#how-it-works">How it works</a><a href="#releases">Releases</a><a href="https://github.com/BennyGaming635/ShiftSync/blob/beta/docs/user-guide.md">User guide</a></nav>
+  </div>
+</header>
+<main>
+  <section class="hero wrap">
+    <div>
+      <p class="platform">Windows · Australia and New Zealand</p>
+      <h1>See your shifts and what you’re on track to earn.</h1>
+      <p class="intro">Shift Sync brings your MyJob roster and clock punches together. Keep your work calendar current, review the hours you actually worked, and preview your pay before updating Excel.</p>
+      <div class="actions"><a class="button primary" href="https://github.com/BennyGaming635/ShiftSync/releases/latest/download/ShiftSync-Setup.exe">Download for Windows</a><a class="button" href="#releases">Browse releases</a></div>
+    </div>
+    <div class="preview" aria-label="Example of the Shift Sync schedule with sample shifts">
+      <div class="preview-top"><strong>Schedule</strong><span>Example week</span></div>
+      <div class="preview-row"><span>Mon</span><div><i class="scheduled" style="--start:38%;--length:30%"></i><i class="worked" style="--start:38%;--length:33%"></i></div></div>
+      <div class="preview-row"><span>Wed</span><div><i class="scheduled" style="--start:47%;--length:31%"></i><i class="worked" style="--start:47%;--length:31%"></i></div></div>
+      <div class="preview-row"><span>Fri</span><div><i class="scheduled" style="--start:51%;--length:36%"></i></div></div>
+      <div class="legend"><span>Rostered</span><span>Worked</span></div>
+      <div class="preview-foot"><span>Weekly forecast <small>Worked + upcoming shifts</small></span><strong>$288.60</strong></div>
+    </div>
+  </section>
+
+  <section id="how-it-works" class="wrap section">
+    <h2>From roster to pay</h2>
+    <div class="feature-grid">
+      <article><h3>Bring in your roster</h3><p>Sign in to MyJob through the Windows app and import your shifts and time punches. Review changes and any punches that need matching.</p></article>
+      <article><h3>Check your hours and breaks</h3><p>Compare the schedule with the hours you worked. In Beta, log exact break times or capture them with the tray timer.</p></article>
+      <article><h3>Keep Calendar and Excel current</h3><p>Send rostered shifts to a dedicated Apple Calendar and write reviewed hours to your Excel tracker. The pay estimate uses your workbook’s rates.</p></article>
+    </div>
+    <div class="privacy"><h3>Choose where your data lives</h3><p>Shift Sync runs locally by default. You can export an encrypted local backup or opt into SecureSync in Beta. SecureSync encrypts your work data on your device and uses a recovery key to link another device.</p></div>
+  </section>
+
+  <section id="releases" class="wrap section release-section">
+    <div class="section-heading"><div><h2>Release tracker</h2><p>Published installers and release notes from GitHub.</p></div><a href="https://github.com/BennyGaming635/ShiftSync/releases">All releases on GitHub ↗</a></div>
+    <div class="cycle">
+      <article><h3>Regular</h3><p>Weekly releases when changes are ready. Urgent patches can ship between scheduled releases.</p></article>
+      <article><h3>Beta</h3><p>Nightly builds with new features. Opt in through <strong>Settings → App updates</strong>. You choose when to install.</p></article>
+    </div>
+    <div class="release-toolbar"><div class="filter" role="group" aria-label="Release channel"><button type="button" data-channel="all" aria-pressed="true">All</button><button type="button" data-channel="reg" aria-pressed="false">Regular</button><button type="button" data-channel="beta" aria-pressed="false">Beta</button></div><p id="release-status" role="status">Loading releases…</p></div>
+    <ul id="release-list" class="release-list"></ul>
+    <noscript><p><a href="https://github.com/BennyGaming635/ShiftSync/releases">Browse the release tracker on GitHub</a>.</p></noscript>
+  </section>
+</main>
+<footer><div class="wrap footer-row"><div><strong>Shift Sync</strong><p>An independent project for MyJob users.</p></div><a href="https://github.com/BennyGaming635/ShiftSync">GitHub repository ↗</a></div></footer>
+</body>
+</html>
