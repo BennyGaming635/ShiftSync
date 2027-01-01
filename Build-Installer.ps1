@@ -41,6 +41,8 @@ Push-Location $PSScriptRoot
 try {
     & $python -m unittest discover -s tests
     Assert-BuildStep 'Calendar tests'
+    dotnet run --project tests/MyJobRoutes/MyJobRoutes.csproj
+    Assert-BuildStep 'MyJob page routing tests'
     $engineArguments = @(
         '--noconfirm', '--onedir', '--noconsole', '--name', 'ShiftSyncEngine',
         '--distpath', "$build/python", '--workpath', "$build/pyinstaller", '--specpath', $build,

@@ -48,7 +48,7 @@ internal sealed partial class ShiftSyncWindow
         cancelBreakTimer.Click += async (_, _) => await ChangeBreakTimer("cancel");
         menu.Items.Add(lastSync);
         menu.Items.Add(myJobShortcut);
-        myJobShortcut.Click += (_, _) => OpenRosterPopup(savedPortal);
+        myJobShortcut.Click += async (_, _) => await OpenMyJob(savedPortal, MyJobPage.Roster);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         startup.Click += (_, _) => SetStartup(!StartsWithWindows());
@@ -65,7 +65,7 @@ internal sealed partial class ShiftSyncWindow
         menu.Items.Add("Quit", null, async (_, _) => await Quit());
         notifications.ContextMenuStrip = menu;
         notifications.DoubleClick += (_, _) => ShowDashboard();
-        notifications.BalloonTipClicked += (_, _) =>
+        notifications.BalloonTipClicked += async (_, _) =>
         {
             if (notificationReviewShift is { } uid)
             {
@@ -74,7 +74,7 @@ internal sealed partial class ShiftSyncWindow
                 ShowDashboard();
                 Send(new { review_shift = uid });
             }
-            else if (signInNeeded) OpenRosterPopup(savedPortal);
+            else if (signInNeeded) await OpenMyJob(savedPortal, MyJobPage.Roster);
             else ShowDashboard();
         };
         trayTimer.Tick += async (_, _) =>
@@ -281,7 +281,7 @@ internal sealed partial class ShiftSyncWindow
             {
                 refreshRequested = false;
                 nextRosterCheck = DateTime.UtcNow.AddMinutes(info.GetProperty("interval").GetInt32());
-                if (manual) OpenRosterPopup(savedPortal);
+                if (manual) await OpenMyJob(savedPortal, MyJobPage.Roster);
                 return;
             }
             refreshRequested = false;
@@ -291,26 +291,23 @@ internal sealed partial class ShiftSyncWindow
                 if (manual) await EngineRequest("native/pull", new { });
                 return;
             }
-            var page = info.GetProperty("roster_page").GetString();
-            if (!IsPortal(page))
+            if (manual)
             {
-                if (manual) ShowDashboard();
+                await RefreshSavedRoster();
                 return;
             }
-            if (!popup.Visible && roster.Source?.AbsoluteUri != page)
-            {
-                await RefreshRoster(page);
-                await ReadRoster(false, background: !manual);
-            }
-            else if (!popup.Visible || manual)
-            {
-                await ReadRoster(true, background: !manual);
-            }
+            if (popup.Visible) return;
+            var page = info.GetProperty("roster_page").GetString();
+            if (!IsPortal(page) || MyJobPages.Kind(new Uri(page!)) != MyJobPage.Roster)
+                return;
+            await RefreshRoster(roster.Source?.AbsoluteUri == page ? null : page);
+            if (!popup.Visible) await ReadRoster(false, background: true);
             var punchPage = info.GetProperty("punches_page").GetString();
-            if (!popup.Visible && IsPortal(punchPage) && !signInNeeded)
+            if (!popup.Visible && IsPortal(punchPage) && !signInNeeded &&
+                MyJobPages.Kind(new Uri(punchPage!)) == MyJobPage.Punches)
             {
                 await RefreshRoster(punchPage);
-                await ReadPunches(background: true);
+                if (!popup.Visible) await ReadPunches(background: true);
             }
         }
         catch (Exception)
