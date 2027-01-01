@@ -56,7 +56,10 @@ internal sealed class DashboardHost
     {
         using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, new Uri(origin, path));
         request.Headers.Add("X-ShiftSync-Native", native);
-        if (body is not null) request.Content = System.Net.Http.Json.JsonContent.Create(body);
+        // The engine reads a bounded body using Content-Length.
+        if (body is not null)
+            request.Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body),
+                System.Text.Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request);
         using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         if (!response.IsSuccessStatusCode)
