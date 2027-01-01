@@ -5,7 +5,7 @@
 [Setup]
 AppId=ShiftSync.Desktop
 AppName=Shift Sync
-AppVersion=1.6.1
+AppVersion=1.6.2
 AppPublisher=Shift Sync
 DefaultDirName={localappdata}\Programs\Shift Sync
 DefaultGroupName=Shift Sync
