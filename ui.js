@@ -3,6 +3,11 @@
 const el = id => document.getElementById(id);
 const put = (id, value) => { el(id).textContent = value; };
 const desktop = window.chrome?.webview;
+if (window.shiftSyncRevolution === true) {
+  document.documentElement.classList.add('revolution');
+  el('revolutionBanner').hidden = false;
+}
+el('revolutionActivity').onclick = () => showView('activity');
 const sessionFromLink = new URLSearchParams(location.hash.slice(1)).get('session');
 if (sessionFromLink) {
   sessionStorage.setItem('shiftSyncSession', sessionFromLink);
@@ -382,8 +387,14 @@ function render(data) {
   el('noAlerts').hidden = !!data.alerts.length;
   el('noHistory').hidden = !!data.history.length;
   el('alertsList').replaceChildren(...data.alerts.map(alert => item(alert.kind, alert.detail, alert.time, !alert.read)));
-  el('historyList').replaceChildren(...data.history.map(row =>
-    item(destinations[row.destination], (row.success ? '' : 'Failed · ') + row.message, row.time)));
+  const historyRow = row =>
+    item(destinations[row.destination], (row.success ? '' : 'Failed · ') + row.message, row.time);
+  el('historyList').replaceChildren(...data.history.map(historyRow));
+  if (window.shiftSyncRevolution === true) {
+    const recent = el('revolutionRecent');
+    recent.replaceChildren(...data.history.slice(0, 3).map(historyRow));
+    if (!data.history.length) recent.textContent = 'No sync attempts recorded yet.';
+  }
   el('successes').replaceChildren(...Object.entries(destinations).map(([key, label]) =>
     item(label, '', data.successes[key])));
 }

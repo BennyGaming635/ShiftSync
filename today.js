@@ -53,6 +53,7 @@ function renderToday() {
   const issues = latestSyncFailures();
   put('todayStatus', current.myjob_sign_in ? 'MyJob sign-in needed' : issues.length ?
     issues.length + (issues.length === 1 ? ' sync issue' : ' sync issues') : 'No sync issues');
+  if (window.shiftSyncRevolution === true) put('revolutionBannerText', el('todayStatus').textContent);
 }
 
 let displayedWeek = '';

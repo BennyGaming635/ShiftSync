@@ -50,6 +50,39 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
   #dashboard{--ink:#f3e8df;--muted:#c0b1a7;--line:#4c4038;--paper:#29231f;--bg:#211d19;--accent:#f1b49c;--blue:#3c2c25}.app-mark{color:#34221b}#dashboard button.primary{background:var(--accent);color:#34221b;border-color:var(--accent)}
   input:not([type=checkbox]),textarea,select,dialog,.setup{background:var(--paper);border-color:var(--line)}button.primary{background:#a9ceff;color:#14283c;border-color:#a9ceff}.setup-foot,.setup-review,.update-notes{background:var(--bg)}.error{color:#ff9c9c}.badge{color:#d5e7ff}.setup-rail,.update-banner{background:#1f3964}.setup{box-shadow:0 20px 55px #0005}main:has(.setup:not([hidden])){background:#101c2b}
 }
+
+.rev-icon,.rev-recent{display:none}
+.revolution{--rev-pane:#edf1f5;--rev-well:#f5f7fa;--rev-text:#19202a;--rev-muted:#4e5b6a;--rev-line:#d9dfe7;--rev-card:#fff;--rev-accent:#155f9e;--rev-selected:#dce9f5;font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif}
+.revolution #dashboard{--ink:var(--rev-text);--muted:var(--rev-muted);--line:var(--rev-line);--paper:var(--rev-card);--bg:var(--rev-well);--accent:var(--rev-accent);--blue:var(--rev-selected);color:var(--ink)}
+.revolution #dashboard:not([hidden]){display:grid;grid-template-columns:200px minmax(0,1fr)}
+.revolution .app-bar{position:sticky;top:0;height:100dvh;box-sizing:border-box;flex-direction:column;align-items:stretch;gap:18px;padding:18px 10px;background:var(--rev-pane);border:0;border-right:1px solid var(--line)}
+.revolution .app-brand{padding:0 8px}
+.revolution .app-bar .tabs{display:grid;order:0;width:100%;overflow:visible;gap:4px}
+.revolution .app-bar .tabs button,.revolution .app-bar #settingsButton{position:relative;display:flex;align-items:center;gap:12px;justify-content:start;padding:9px 12px;border:0;border-radius:5px;color:var(--ink);min-height:40px;text-align:left}
+.revolution .app-bar .tabs button[aria-current]{background:var(--blue);font-weight:600}
+.revolution .app-bar .tabs button:hover,.revolution .app-bar #settingsButton:hover{background:var(--blue)}
+.revolution .app-bar .tabs button[aria-current]::before{content:'';position:absolute;left:0;height:17px;width:3px;border-radius:3px;background:var(--accent)}
+.revolution .app-bar #settingsButton{margin:auto 0 0}
+.revolution .rev-icon{display:inline-block;font:16px 'Segoe Fluent Icons','Segoe MDL2 Assets';color:var(--accent)}
+.revolution .workspace{width:100%;max-width:1220px;min-width:0;margin:0 auto;padding:22px clamp(18px,3vw,44px) 42px}
+.revolution .rev-banner:not([hidden]){display:flex;align-items:center;gap:12px;background:var(--blue);border-radius:7px;padding:10px 14px;margin-bottom:24px}
+.revolution .rev-banner p{color:var(--ink);margin:0}
+.revolution .rev-banner strong{margin-right:10px}
+.revolution .overview-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.revolution .work-summary{display:contents}
+.revolution .overview-grid section:not([hidden]){display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;margin:0;padding:14px;background:var(--paper);border:1px solid var(--line);border-radius:8px;min-width:0}
+.revolution .shift-stamp{padding:3px 8px;min-width:50px}
+.revolution .overview-grid section h2{font-size:1rem}
+.revolution #nextShift,.revolution #todayPay{font-weight:650;font-size:1.2rem;color:var(--ink)}
+.revolution .shift-info{flex:0 1 auto}
+.revolution .shift-strip .actions{justify-content:start}
+.revolution .rev-recent{display:block}
+@media(prefers-color-scheme:dark){
+  .revolution{--rev-pane:#1c222b;--rev-well:#242b35;--rev-text:#f2f5f9;--rev-muted:#bdc8d5;--rev-line:#3b4655;--rev-card:#2d3642;--rev-accent:#8ac8ff;--rev-selected:#35475b}
+  .revolution #dashboard button.primary{background:var(--accent);border-color:var(--accent);color:#14283c}
+}
+@media(max-width:890px){.revolution #dashboard:not([hidden]){grid-template-columns:150px minmax(0,1fr)}.revolution .workspace-title .actions{flex-wrap:wrap}}
+@media(max-width:690px){.revolution #dashboard:not([hidden]){grid-template-columns:1fr}.revolution .app-bar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;gap:6px;border-right:0}.revolution .app-bar .tabs{display:flex;flex-wrap:wrap;width:auto}.revolution .app-bar #settingsButton{margin:0}.revolution .overview-grid{grid-template-columns:1fr}}
 </style>
 <script src="/today.js" defer></script>
 <script src="/ui.js" defer></script>
@@ -101,29 +134,39 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
 <div id="dashboard" hidden>
   <header class="app-bar">
     <div class="app-brand"><span class="app-mark" aria-hidden="true">↔</span>Shift Sync</div>
-    <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page">Schedule</button><button data-view="punch">Review</button><button data-view="pay">Pay</button><button data-view="activity">Activity <span id="unread" class="badge" hidden></span></button></nav>
-    <button id="settingsButton">Settings</button>
+    <nav class="tabs" aria-label="Views"><button data-view="roster" aria-current="page"><span class="rev-icon" aria-hidden="true">&#xE787;</span>Schedule</button><button data-view="punch"><span class="rev-icon" aria-hidden="true">&#xE73A;</span>Review</button><button data-view="pay"><span class="rev-icon" aria-hidden="true">&#xE8C7;</span>Pay</button><button data-view="activity"><span class="rev-icon" aria-hidden="true">&#xE81C;</span>Activity <span id="unread" class="badge" hidden></span></button></nav>
+    <button id="settingsButton"><span class="rev-icon" aria-hidden="true">&#xE713;</span>Settings</button>
   </header>
   <div class="workspace">
   <p id="message" class="message" role="status"></p>
+  <div id="revolutionBanner" class="rev-banner" hidden>
+    <span class="rev-icon" aria-hidden="true">&#xE946;</span>
+    <p><strong>Sync overview</strong> <span id="revolutionBannerText"></span></p>
+  </div>
   <section id="rosterView" aria-labelledby="scheduleTitle">
     <header class="workspace-title section-head"><div><h1 id="scheduleTitle">Schedule</h1><p id="todayDate"></p></div>
       <div class="actions"><button id="portal" class="primary">Import MyJob roster</button><button id="schedulePunches">Import time punches</button></div>
     </header>
+    <div class="overview-grid">
     <section class="shift-strip" aria-label="Next shift">
       <div id="shiftStamp" class="shift-stamp" hidden><small id="shiftStampWeekday"></small><strong id="shiftStampDay"></strong></div>
       <div class="shift-info"><h2 id="nextShift">No upcoming shifts</h2><p id="todayStore"></p><p id="todayCombo" hidden></p></div>
       <div class="actions"><button id="todayDetails" hidden>Details</button><a id="todayDirections" class="button" target="_blank" rel="noopener" hidden>Directions</a><button id="todayConnect" type="button">Open MyJob</button></div>
     </section>
+    <div class="work-summary">
+      <section id="forecastSummary"><div><h2>This week’s forecast</h2><p id="todayPay"></p><p id="forecastBreakdown"></p></div><button id="todayPayLink">View pay</button></section>
+      <section><div><h2>Sync status</h2><p id="todayStatus"></p></div><button id="todayActivity">View activity</button></section>
+    </div>
+    </div>
     <section class="card week-sheet" aria-labelledby="weekTitle">
       <div class="section-head week-heading"><div><h2 id="weekTitle">Week view</h2><p id="weekLabel"></p></div><div class="actions"><button id="weekBack" aria-label="Previous week">←</button><button id="weekNow">This week</button><button id="weekForward" aria-label="Next week">→</button></div></div>
       <div class="table" tabindex="0" aria-label="Week timeline"><div class="week-axis" aria-hidden="true"><span></span><div class="axis-lane"><span></span><div class="axis-hours"><span>12 am</span><span>6 am</span><span>Noon</span><span>6 pm</span><span>12 am</span></div></div></div><div id="weekGrid" class="week-grid"></div></div>
       <p class="week-key">Shaded sections are unpaid breaks. Dotted shifts have no recorded clock times.</p>
     </section>
-    <div class="work-summary">
-      <section id="forecastSummary"><div><h2>This week’s forecast</h2><p id="todayPay"></p><p id="forecastBreakdown"></p></div><button id="todayPayLink">View pay</button></section>
-      <section><div><h2>Sync status</h2><p id="todayStatus"></p></div><button id="todayActivity">View activity</button></section>
-    </div>
+    <section class="card rev-recent" aria-labelledby="revolutionRecentTitle">
+      <div class="section-head"><h2 id="revolutionRecentTitle">Recent syncs</h2><button id="revolutionActivity">View all</button></div>
+      <div id="revolutionRecent"></div>
+    </section>
     <section class="card">
       <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="pull" class="primary">Refresh roster</button></div></div>
       <div id="myjobSignIn" class="actions" hidden><p>MyJob needs a fresh sign-in.</p><button id="reopenMyJob">Sign in to MyJob</button></div>

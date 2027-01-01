@@ -48,6 +48,7 @@ internal sealed class DashboardHost
         {
             if (Local(e.Request.Uri)) e.Request.Headers.SetHeader("X-ShiftSync-Session", session);
         };
+        await core.AddScriptToExecuteOnDocumentCreatedAsync("window.shiftSyncRevolution = true;");
         view.Source = origin;
     }
 
