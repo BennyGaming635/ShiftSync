@@ -659,6 +659,9 @@ def setup_workbook(choice):
 
 
 def write_excel(*, preview=False, expected=None):
+    if os.environ.get('SHIFTSYNC_WINUI_PREVIEW') == '1':
+        raise ValueError('Excel writes are available from the original Shift Sync desktop app.')
+
     from excel_sync import write_weekly_pay
 
     weeks = pay_weeks()

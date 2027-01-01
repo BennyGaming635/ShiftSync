@@ -34,6 +34,8 @@ Source: "{#BootstrapPath}"; DestName: "WebView2Setup.exe"; Flags: dontcopy
 [Icons]
 Name: "{autoprograms}\Shift Sync"; Filename: "{app}\ShiftSyncDesktop.exe"
 
+Name: "{autoprograms}\Shift Sync Revolution (Beta)"; Filename: "{app}\Revolution\ShiftSync.WinUI.exe"
+
 [Run]
 Filename: "{app}\ShiftSyncDesktop.exe"; Description: "Open Shift Sync"; Flags: nowait postinstall skipifsilent
 

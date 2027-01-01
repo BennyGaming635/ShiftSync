@@ -71,6 +71,13 @@ try {
     )
     dotnet publish @desktopArguments
     Assert-BuildStep 'Desktop build'
+    $winuiArguments = @(
+        "$PSScriptRoot/WinUI/ShiftSync.WinUI.csproj", '-c', 'Release', '-r', 'win-x64',
+        '--self-contained', 'true', '-o', "$payload/Revolution",
+        '-p:RestoreSources=https://api.nuget.org/v3/index.json'
+    )
+    dotnet publish @winuiArguments
+    Assert-BuildStep 'Shift Sync Revolution build'
     Copy-Item -LiteralPath "$PSScriptRoot/Apply-Update.ps1" -Destination $payload
     if ($PreviousPayload) {
         $version = (Select-String -LiteralPath "$PSScriptRoot/Installer.iss" -Pattern '^AppVersion=(.+)$').Matches[0].Groups[1].Value
