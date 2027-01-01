@@ -11,3 +11,5 @@
 /dist/
 /build/
 /.venv/
+/tests/MyJobRoutes/bin/
+/tests/MyJobRoutes/obj/
