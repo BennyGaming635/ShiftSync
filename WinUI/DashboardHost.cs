@@ -50,6 +50,19 @@ internal sealed class DashboardHost
         view.Source = origin;
     }
 
+    internal async Task<System.Text.Json.JsonElement> Request(string path, object body = null)
+    {
+        using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, new Uri(origin, path));
+        request.Headers.Add("X-ShiftSync-Native", native);
+        if (body is not null) request.Content = System.Net.Http.Json.JsonContent.Create(body);
+        using var response = await http.SendAsync(request);
+        using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(document.RootElement.TryGetProperty("error", out var error)
+                ? error.GetString() : "The local engine did not complete the action.");
+        return document.RootElement.Clone();
+    }
+
     private bool Local(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.GetLeftPart(UriPartial.Authority) == origin.GetLeftPart(UriPartial.Authority);
 

@@ -1,5 +1,5 @@
-# Windows shell preview
+# WinUI preview
 
-Build with `dotnet build WinUI/ShiftSync.WinUI.csproj` on Windows. Copy the existing packaged engine folder beside the built executable to launch the dashboard. This preview uses a separate local data directory.
+Build with `dotnet build WinUI/ShiftSync.WinUI.csproj`. Copy the packaged engine folder beside the built executable. The preview uses separate local data.
 
-The WinUI shell is an experimental target. MyJob pop-up, native tray, update handoff, external link handling and installer integration still need to be ported before replacing the production Windows shell.
+The preview includes a MyJob overlay for roster and punch imports and basic tray navigation. Live sign-in, background reminders, tray break timers, update application and installer integration still need verification or implementation. The current Windows installer continues to use the existing desktop shell.
