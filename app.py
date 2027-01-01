@@ -20,7 +20,7 @@ from forecast import forecast_week
 from feature_flags import feature_flags
 from secure_transport import Vault, endpoint as secure_endpoint
 from secure_vault import fingerprint, new_recovery_key
-from secure_reconcile import reconcile
+from secure_reconcile import reconcile as reconcile_secure_snapshot
 from portable_backup import MAX_BYTES, seal, unseal
 from network_policy import https_url, open_https
 from uuid import uuid4
@@ -249,7 +249,7 @@ def start_secure_check(preference='auto'):
         raise ValueError('SecureSync is linked to a different server. Disconnect before using this service.')
     vault = secure_vault(secure_connection['key'])
     payload = secure_payload()
-    secure_job = (secure_worker.submit(reconcile, vault, dict(secure_connection), payload, preference),
+    secure_job = (secure_worker.submit(reconcile_secure_snapshot, vault, dict(secure_connection), payload, preference),
                   fingerprint(payload))
     secure_next_check = time.monotonic() + 300
 
