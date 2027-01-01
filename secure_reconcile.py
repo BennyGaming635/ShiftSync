@@ -1,12 +1,20 @@
 """Synchronize one encrypted snapshot with explicit conflict resolution."""
 
-from secure_transport import RevisionConflict
+from secure_transport import RevisionConflict, UNCHANGED
 from secure_vault import fingerprint
 
 
 def reconcile(vault, state, payload, preference='auto'):
     local_hash = fingerprint(payload)
-    remote = vault.fetch()
+    remote = vault.fetch(state['revision'] if preference == 'auto' else None)
+    if remote is UNCHANGED:
+        if local_hash == state['baseline']:
+            return {'revision': state['revision'], 'baseline': local_hash}
+        try:
+            revision = vault.upload(payload, state['revision'])
+        except RevisionConflict as error:
+            return {'conflict': str(error)}
+        return {'revision': revision, 'baseline': local_hash}
     if remote is None:
         if preference == 'local':
             revision = vault.upload(payload)

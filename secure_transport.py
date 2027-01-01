@@ -11,6 +11,7 @@ from secure_vault import MAX_SNAPSHOT, material, open_snapshot, seal_snapshot
 
 # Filled by a verified production deployment. Local development can set an HTTPS URL.
 PRODUCTION_ENDPOINT = ''
+UNCHANGED = object()
 
 
 def endpoint():
@@ -45,14 +46,17 @@ class Vault:
                           headers=headers | options.get('headers', {}))
         return open_https(request, lambda url: url == self.destination, timeout=12)
 
-    def fetch(self):
+    def fetch(self, revision=None):
         try:
-            with self._request('GET') as response:
+            condition = {'If-None-Match': revision} if revision else {}
+            with self._request('GET', headers=condition) as response:
                 revision = response.headers.get('ETag')
                 if not revision:
                     raise ValueError('SecureSync did not return a snapshot revision.')
                 return Snapshot(revision, open_snapshot(response.read(MAX_SNAPSHOT + 1), self.key))
         except HTTPError as error:
+            if error.code == 304:
+                return UNCHANGED
             if error.code == 404:
                 return None
             raise ValueError(f'SecureSync could not download the vault (HTTP {error.code}).') from None

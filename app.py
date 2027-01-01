@@ -137,7 +137,9 @@ def backup_payload():
 def restore_backup(payload, *, preserve_device=False):
     global settings, roster_path, roster_state, shifts, history_path, history
     global payslips_path, payslips, reminded_path, reminded, next_poll
-    restored = payload['settings']
+    restored = payload.get('settings')
+    if not isinstance(restored, dict) or not isinstance(payload.get('countries'), dict):
+        raise ValueError('The backup settings could not be validated.')
     local_fields = {'url', 'feed', 'roster_page', 'punches_page', 'excel', 'calendar', 'tracker_file'}
     local_profiles = {**settings['country_profiles'], settings['country']: settings}
     if preserve_device:
@@ -169,8 +171,10 @@ def restore_backup(payload, *, preserve_device=False):
         raise ValueError('The backup has an unknown holiday jurisdiction.')
     pending = [(state_path, restored)]
     for key in COUNTRY_OPTIONS:
-        data = payload['countries'][key]
-        roster, log, slips = (data[name] for name in ('roster', 'history', 'payslips'))
+        data = payload['countries'].get(key)
+        if not isinstance(data, dict):
+            raise ValueError('The backup is missing a country profile.')
+        roster, log, slips = (data.get(name) for name in ('roster', 'history', 'payslips'))
         if (not all(isinstance(value, dict) for value in (roster, log, slips))
                 or not isinstance(roster.get('shifts'), list) or not isinstance(roster.get('owner'), str)
                 or not {'cancelled', 'alerts', 'overrides', 'weeks'} <= roster.keys()
@@ -270,7 +274,7 @@ def finish_secure_check():
         save_secure_connection(secure_connection['key'], result['revision'], result['baseline'])
         secure_conflict = ''
         secure_message = 'Encrypted snapshot synced.'
-    except (OSError, ValueError) as error:
+    except (OSError, KeyError, TypeError, ValueError) as error:
         secure_message = str(error) if isinstance(error, ValueError) else 'SecureSync could not save this device’s data.'
 
 
