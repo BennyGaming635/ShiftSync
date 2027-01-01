@@ -18,6 +18,9 @@ from urllib.parse import urlparse
 from urllib.request import urlopen
 from forecast import forecast_week
 from feature_flags import feature_flags
+from secure_transport import Vault, endpoint as secure_endpoint
+from secure_vault import fingerprint, new_recovery_key
+from secure_reconcile import reconcile
 from portable_backup import MAX_BYTES, seal, unseal
 from network_policy import https_url, open_https
 from uuid import uuid4
@@ -93,6 +96,13 @@ next_poll = 0
 next_holiday_check = 0
 holiday_worker = ThreadPoolExecutor(max_workers=1)
 holiday_job = None
+secure_connection_path = DATA / 'securesync.dpapi'
+secure_connection = read_private(secure_connection_path, {})
+secure_worker = ThreadPoolExecutor(max_workers=1)
+secure_job = None
+secure_next_check = 0
+secure_message = ''
+secure_conflict = ''
 update_worker = ThreadPoolExecutor(max_workers=1)
 update_job = None
 update_check_channel = None
@@ -124,10 +134,16 @@ def backup_payload():
     return {'format': 1, 'settings': public_settings(settings), 'profiles': profiles, 'countries': countries}
 
 
-def restore_backup(payload):
+def restore_backup(payload, *, preserve_device=False):
     global settings, roster_path, roster_state, shifts, history_path, history
     global payslips_path, payslips, reminded_path, reminded, next_poll
     restored = payload['settings']
+    local_fields = {'url', 'feed', 'roster_page', 'punches_page', 'excel', 'calendar', 'tracker_file'}
+    local_profiles = {**settings['country_profiles'], settings['country']: settings}
+    if preserve_device:
+        local = local_profiles.get(restored.get('country'), {})
+        restored = restored | {key: local[key] for key in local_fields if key in local}
+        restored |= {key: settings[key] for key in ('onboarded', 'update_channel')}
     country = restored.get('country')
     if country not in COUNTRY_OPTIONS or not isinstance(payload.get('profiles'), dict):
         raise ValueError('The backup has an invalid country profile.')
@@ -139,9 +155,15 @@ def restore_backup(payload):
         profiles[key] = {field: value for field, value in values.items()
                          if field in PROFILE_FIELDS and field not in BACKUP_EXCLUDE}
         profiles[key].update(excel=False, calendar=False)
+        if preserve_device:
+            profile = local_profiles.get(key, {})
+            profiles[key].update({field: profile[field] for field in local_fields if field in profile})
     restored = DEFAULT | COUNTRY_OPTIONS[country] | {
         key: value for key, value in restored.items() if key in DEFAULT and key not in BACKUP_EXCLUDE
     } | {'country_profiles': profiles, 'calendar': False, 'excel': False}
+    if preserve_device:
+        local = local_profiles.get(country, {})
+        restored.update({key: local[key] for key in local_fields if key in local})
     ZoneInfo(restored['zone'])
     if restored['jurisdiction'] not in JURISDICTIONS:
         raise ValueError('The backup has an unknown holiday jurisdiction.')
@@ -155,6 +177,9 @@ def restore_backup(payload):
                 or not {'entries', 'successes', 'results'} <= log.keys()):
             raise ValueError('The backup data could not be validated.')
         paths = load_country_data(key)
+        if preserve_device:
+            roster = roster | {'break_timer': paths[1].get('break_timer')}
+            log = paths[4]
         pending.extend(((paths[0], roster), (paths[3], log), (paths[5], slips)))
     previous = [(path, read_private(path, None)) for path, _ in pending]
     write_private(DATA / 'pre-restore.dpapi', [dict(path=str(path.relative_to(DATA)), data=old) for path, old in previous])
@@ -172,6 +197,114 @@ def restore_backup(payload):
     settings = restored
     roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = loaded
     next_poll = 0
+
+
+def secure_payload():
+    payload = backup_payload()
+    private_fields = ('excel', 'calendar', 'tracker_file', 'update_channel', 'onboarded')
+    for profile in [payload['settings'], *payload['profiles'].values()]:
+        for key in private_fields:
+            profile.pop(key, None)
+    for country in payload['countries'].values():
+        country['history'] = {'entries': [], 'results': {}, 'successes': {}}
+        country['roster'].pop('break_timer', None)
+    # The restore path can initialize an unused country profile. Keep the
+    # exported representation stable so this does not trigger a second upload.
+    payload['profiles'] = {name: data for name, data in payload['profiles'].items()
+                           if data and name != payload['settings']['country']}
+    return payload
+
+
+def secure_status():
+    return {'linked': bool(secure_connection), 'syncing': secure_job is not None,
+            'last_sync': secure_connection.get('last_sync'),
+            'conflict': secure_conflict, 'message': secure_message}
+
+
+def secure_vault(key):
+    address = secure_endpoint()
+    if not feature_flags(secure_sync_available=bool(address))['secure_sync']:
+        raise ValueError('SecureSync is not available in this build. Local backup is available in Settings.')
+    return Vault(address, key)
+
+
+def save_secure_connection(key, revision, baseline):
+    global secure_connection, secure_next_check
+    updated = {'key': key, 'endpoint': secure_endpoint(), 'revision': revision,
+               'baseline': baseline, 'last_sync': datetime.now(timezone.utc).isoformat()}
+    write_private(secure_connection_path, updated)
+    secure_connection = updated
+    secure_next_check = time.monotonic() + 300
+
+
+def start_secure_check(preference='auto'):
+    global secure_job, secure_next_check
+    if secure_job is not None or not secure_connection:
+        return
+    if secure_connection['endpoint'] != secure_endpoint():
+        raise ValueError('SecureSync is linked to a different server. Disconnect before using this service.')
+    vault = secure_vault(secure_connection['key'])
+    payload = secure_payload()
+    secure_job = (secure_worker.submit(reconcile, vault, dict(secure_connection), payload, preference),
+                  fingerprint(payload))
+    secure_next_check = time.monotonic() + 300
+
+
+def finish_secure_check():
+    global secure_job, secure_message, secure_conflict
+    if secure_job is None or not secure_job[0].done():
+        return
+    (job, before), secure_job = secure_job, None
+    try:
+        result = job.result()
+        if result.get('conflict'):
+            secure_message = ''
+            secure_conflict = result['conflict']
+            return
+        incoming = result.get('incoming')
+        if incoming is not None:
+            if fingerprint(secure_payload()) != before:
+                secure_conflict = 'This PC changed while downloading. Choose which copy to keep.'
+                return
+            restore_backup(incoming, preserve_device=True)
+        save_secure_connection(secure_connection['key'], result['revision'], result['baseline'])
+        secure_conflict = ''
+        secure_message = 'Encrypted snapshot synced.'
+    except (OSError, ValueError) as error:
+        secure_message = str(error) if isinstance(error, ValueError) else 'SecureSync could not save this device’s data.'
+
+
+def secure_action(payload):
+    global secure_connection, secure_message, secure_conflict
+    action = payload.get('action')
+    if action == 'disconnect':
+        if secure_job is not None:
+            raise ValueError('Wait for the current sync to finish before disconnecting.')
+        secure_connection_path.unlink(missing_ok=True)
+        secure_connection, secure_message, secure_conflict = {}, '', ''
+        return {}
+    if action == 'reveal' and secure_connection:
+        return {'recovery_key': secure_connection['key']}
+    if action in ('sync', 'local', 'remote') and secure_connection:
+        start_secure_check('auto' if action == 'sync' else action)
+        return {}
+    if action not in ('create', 'join') or secure_connection:
+        raise ValueError('Disconnect this device before linking another vault.')
+    if action == 'join' and payload.get('replace') is not True:
+        raise ValueError('Confirm replacement of the Shift Sync data on this device.')
+    key = new_recovery_key() if action == 'create' else str(payload.get('key', '')).strip()
+    vault = secure_vault(key)
+    if action == 'create':
+        snapshot = secure_payload()
+        revision = vault.upload(snapshot)
+        save_secure_connection(key, revision, fingerprint(snapshot))
+        return {'recovery_key': key}
+    remote = vault.fetch()
+    if remote is None:
+        raise ValueError('No SecureSync vault was found for that recovery key.')
+    restore_backup(remote.content, preserve_device=True)
+    save_secure_connection(key, remote.revision, fingerprint(remote.content))
+    return {}
 
 
 def switch_country(country):
@@ -957,7 +1090,7 @@ def status():
     cards = []
     combos = combo_notes(shifts, zone())
     actuals, punch_review = pay_actuals()
-    flags = feature_flags()
+    flags = feature_flags(secure_sync_available=bool(secure_endpoint()))
     forecast = None
     if flags['forecast']:
         try:
@@ -993,7 +1126,7 @@ def status():
     compared = {week: entry for week, entry in payslips.items() if week not in closed}
     compared.update({week: row['payslip'] for week, row in closed.items() if row['payslip'] is not None})
     reconciliation = {week: compare_payslip(amounts.get(week), entry) for week, entry in compared.items()}
-    return dict(app='Shift Sync', features=flags, forecast=forecast, updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
+    return dict(app='Shift Sync', features=flags, secure_sync=secure_status(), forecast=forecast, updates={**update_result, 'progress': update_progress, 'checking': update_job is not None, 'connected': bool(update_token),
                          'current': VERSION, 'home': RELEASES, 'channel': settings['update_channel']}, reconciliation=reconciliation, settings=public, feed_saved=bool(settings['feed']), connected=apple is not None,
                 shifts=cards, weeks=weeks, pay_amounts=amounts, pay_error=pay_error, results=history['results'],
                 successes=history['successes'], history=history['entries'], alerts=roster_state['alerts'],
@@ -1137,6 +1270,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= limit:
                 raise ValueError('The submitted data is missing or exceeds the size limit.')
             payload = json.loads(self.rfile.read(size))
+            if self.path == '/secure-sync':
+                result = secure_action(payload)
+                self.json({'secure_sync': secure_status(), **result})
+                return
             if self.path == '/export-backup':
                 encrypted = seal(backup_payload(), payload.get('passphrase'))
                 self.reply(encrypted, 'application/octet-stream',
@@ -1367,6 +1504,12 @@ if __name__ == '__main__':
             start_update_check()
         finish_update_check()
         finish_update_download()
+        if secure_connection and time.monotonic() >= secure_next_check and not secure_conflict:
+            try:
+                start_secure_check()
+            except ValueError:
+                secure_next_check = time.monotonic() + 300
+        finish_secure_check()
         if settings['feed'] and time.monotonic() >= next_poll:
             try:
                 pull()
