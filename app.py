@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
 from forecast import forecast_week
 from feature_flags import feature_flags
@@ -520,6 +520,7 @@ def calendar_data(items, combos=None):
     for item in items:
         event = Event()
         event.add('uid', item['uid'])
+        event.add('url', 'shiftsync://shift?' + urlencode({'id': item['uid']}))
         event.add('X-SHIFT-SYNC-MANAGED', roster_state['owner'])
         event.add('dtstamp', datetime.now(timezone.utc))
         event.add('dtstart', datetime.fromisoformat(item['begin']))
@@ -678,6 +679,38 @@ def same_event(first, second, *, include_notes=True):
     return all(first.get(key) == second.get(key) for key in keys)
 
 
+def tagged_shift(component):
+    return any(line.strip().casefold() == 'synced by shiftsync'
+               for line in str(component.get('DESCRIPTION', '')).splitlines())
+
+
+def calendar_shift_id(component):
+    try:
+        url = urlparse(str(component.get('URL', '')))
+    except ValueError:
+        return None
+    if url.scheme == 'shiftsync' and url.netloc == 'shift':
+        ids = parse_qs(url.query).get('id', [])
+        if len(ids) == 1:
+            return ids[0]
+    return None
+
+
+def overlaps_shift(component, begin, end, tz):
+    start = component.decoded('DTSTART', None)
+    finish = component.decoded('DTEND', None)
+    duration = component.decoded('DURATION', None)
+    if isinstance(start, datetime) and finish is None and isinstance(duration, timedelta):
+        finish = start + duration
+    if not isinstance(start, datetime) or not isinstance(finish, datetime):
+        return False
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=tz)
+    if finish.tzinfo is None:
+        finish = finish.replace(tzinfo=tz)
+    return start < end and begin < finish
+
+
 def push_calendar(credentials=None, *, check_only=False, preview=False, expected=None):
     try:
         from icloud import icloud_calendar
@@ -691,7 +724,17 @@ def push_calendar(credentials=None, *, check_only=False, preview=False, expected
     with icloud_calendar(credentials, settings['name']) as cal:
         if check_only:
             return 'Apple Calendar connected. The sign-in is saved on this PC.'
-        existing = {str(event.icalendar_component.get('UID')): event for event in cal.events()}
+        existing = [(event, event.icalendar_component) for event in cal.events()]
+
+        def matches(uid):
+            return [(event, component) for event, component in existing
+                    if str(component.get('UID')) == uid
+                    or (tagged_shift(component) and calendar_shift_id(component) == uid)]
+
+        def owned(component):
+            marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
+            return marker == roster_state['owner'] or (not marker and tagged_shift(component))
+
         plan, changes = [], []
         combos = combo_notes(shifts, zone())
 
@@ -711,31 +754,51 @@ def push_calendar(credentials=None, *, check_only=False, preview=False, expected
             changes.append((action, event, payload))
 
         for item in shifts:
-            current = existing.get(item['uid'])
-            new = calendar_data([item], combos)
-            if current:
-                component = current.icalendar_component
-                new_component = new.walk('VEVENT')[0]
-                marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
-                legacy = 'synced by ShiftSync' in str(component.get('DESCRIPTION', '')).splitlines()
-                if marker != roster_state['owner'] and (marker or not legacy):
-                    add('Skip', item, 'Calendar event ownership could not be confirmed', current)
-                    continue
-                if same_event(component, new_component) and marker:
-                    continue
-                if 'SEQUENCE' in component:
-                    new_component.add('sequence', component['SEQUENCE'])
-                add('Update', item, 'Replace roster time or details', current, new.to_ical().decode())
-            else:
-                add('Add', item, 'Create calendar event', payload=new.to_ical().decode())
-        for uid, item in roster_state['cancelled'].items():
-            current = existing.get(uid)
-            if current is None:
+            candidates = matches(item['uid'])
+            if len(candidates) > 1 or (candidates and candidates[0][0] is None):
+                add('Skip', item, 'Multiple calendar events match this shift', candidates[0][0])
                 continue
-            component = current.icalendar_component
-            marker = str(component.get('X-SHIFT-SYNC-MANAGED', ''))
-            previous = calendar_data([item]).walk('VEVENT')[0]
-            if marker != roster_state['owner'] and (marker or not same_event(component, previous, include_notes=False)):
+            current, component = candidates[0] if candidates else (None, None)
+            if current is not None and not owned(component):
+                add('Skip', item, 'Calendar event ownership could not be confirmed', current)
+                continue
+            begin = datetime.fromisoformat(item['begin'])
+            end = datetime.fromisoformat(item['end'])
+            tz = store_zone(settings, item['location'])
+            collision = next(((event, other) for event, other in existing
+                              if (current is None or event is not current)
+                              and (tagged_shift(other) or owned(other))
+                              and overlaps_shift(other, begin, end, tz)), None)
+            if collision is not None:
+                add('Skip', item, 'Overlaps an existing Shift Sync calendar event', collision[0])
+                continue
+            new = calendar_data([item], combos)
+            proposed = new.walk('VEVENT')[0]
+            if current is None:
+                add('Add', item, 'Create calendar event', payload=new.to_ical().decode())
+                # Include new events while planning, so copies within one roster cannot overlap.
+                existing.append((None, proposed))
+                continue
+            if (same_event(component, proposed) and calendar_shift_id(component) == item['uid']
+                    and str(component.get('X-SHIFT-SYNC-MANAGED', '')) == roster_state['owner']):
+                continue
+            # An EventKit-created event can have a different CalDAV UID. Keep it when updating.
+            proposed['UID'] = component['UID']
+            if 'SEQUENCE' in component:
+                proposed.add('sequence', component['SEQUENCE'])
+            add('Update', item, 'Replace roster time or details', current, new.to_ical().decode())
+            existing = [(event, proposed if event is current else other) for event, other in existing]
+        for uid, item in roster_state['cancelled'].items():
+            if any(shift['uid'] == uid for shift in shifts):
+                continue
+            candidates = matches(uid)
+            if not candidates:
+                continue
+            if len(candidates) > 1:
+                add('Skip', item, 'Multiple calendar events match this shift', candidates[0][0])
+                continue
+            current, component = candidates[0]
+            if not owned(component):
                 add('Skip', item, 'Calendar event ownership could not be confirmed', current)
                 continue
             add('Remove', item, 'Remove cancelled shift', current)
@@ -755,7 +818,7 @@ def push_calendar(credentials=None, *, check_only=False, preview=False, expected
     counts = Counter(row['action'] for row in plan)
     summary = f"{counts['Add']} added, {counts['Update']} updated, {counts['Remove']} removed."
     if counts['Skip']:
-        summary += f" {counts['Skip']} events skipped because ownership could not be confirmed."
+        summary += f" {counts['Skip']} skipped. See the sync preview for the reasons."
     return summary
 
 
