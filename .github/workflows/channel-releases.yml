@@ -67,6 +67,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - uses: actions/setup-node@v4
+        if: hashFiles('securesync-api/package-lock.json') != ''
+        with:
+          node-version: '22'
+      - name: Test the SecureSync API
+        if: hashFiles('securesync-api/package-lock.json') != ''
+        run: |
+          npm ci --prefix securesync-api --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'SecureSync dependencies failed to install.' }
+          npm --prefix securesync-api test
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
