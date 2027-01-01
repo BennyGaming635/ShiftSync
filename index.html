@@ -107,7 +107,9 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
   <div class="workspace">
   <p id="message" class="message" role="status"></p>
   <section id="rosterView" aria-labelledby="scheduleTitle">
-    <header class="workspace-title"><h1 id="scheduleTitle">Schedule</h1><p id="todayDate"></p></header>
+    <header class="workspace-title section-head"><div><h1 id="scheduleTitle">Schedule</h1><p id="todayDate"></p></div>
+      <div class="actions"><button id="portal" class="primary">Import MyJob roster</button><button id="schedulePunches">Import time punches</button></div>
+    </header>
     <section class="shift-strip" aria-label="Next shift">
       <div id="shiftStamp" class="shift-stamp" hidden><small id="shiftStampWeekday"></small><strong id="shiftStampDay"></strong></div>
       <div class="shift-info"><h2 id="nextShift">No upcoming shifts</h2><p id="todayStore"></p><p id="todayCombo" hidden></p></div>
@@ -123,7 +125,7 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
       <section><div><h2>Sync status</h2><p id="todayStatus"></p></div><button id="todayActivity">View activity</button></section>
     </div>
     <section class="card">
-      <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="portal">Open MyJob</button><button id="pull" class="primary">Refresh roster</button></div></div>
+      <div class="section-head"><div><h2>Roster</h2><p id="rosterStatus"></p></div><div class="actions"><button id="pull" class="primary">Refresh roster</button></div></div>
       <div id="myjobSignIn" class="actions" hidden><p>MyJob needs a fresh sign-in.</p><button id="reopenMyJob">Sign in to MyJob</button></div>
       <p id="empty" class="next">Connect MyJob or import a roster to see your shifts.</p>
       <div class="table"><table id="shiftTable" hidden><thead><tr><th>Shift</th><th>Starts</th><th>Ends</th><th>Breaks</th><th></th></tr></thead><tbody></tbody></table></div>

@@ -7,14 +7,17 @@ namespace ShiftSync.Native;
 internal sealed class MyJobOverlay
 {
     private readonly DashboardHost host;
+    private readonly WebView2 dashboard;
     private readonly WebView2 browser = new();
     private readonly Grid panel = new() { Visibility = Visibility.Collapsed };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private bool initialized, importing;
 
-    public MyJobOverlay(DashboardHost host, Grid layout)
+    public MyJobOverlay(DashboardHost host, Grid layout, WebView2 dashboard)
     {
         this.host = host;
+        this.dashboard = dashboard;
+        panel.RequestedTheme = ElementTheme.Light;
         panel.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
         panel.Margin = new Thickness(22);
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -22,7 +25,7 @@ internal sealed class MyJobOverlay
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new Thickness(10) };
         var close = new Button { Content = "Close" };
         var import = new Button { Content = "Import this page" };
-        close.Click += (_, _) => panel.Visibility = Visibility.Collapsed;
+        close.Click += (_, _) => Hide();
         import.Click += async (_, _) => await Import();
         toolbar.Children.Add(close);
         toolbar.Children.Add(import);
@@ -36,10 +39,17 @@ internal sealed class MyJobOverlay
     private static bool Portal(Uri value) => value is not null && value.Scheme == "https" && value.Port == 443
         && value.UserInfo.Length == 0 && value.IdnHost is "myrestaurant.mcdonalds.com.au" or "myrestaurant.mcdonalds.co.nz";
 
+    private void Hide()
+    {
+        panel.Visibility = Visibility.Collapsed;
+        dashboard.Visibility = Visibility.Visible;
+    }
+
     public async Task Open(MyJobPage kind)
     {
+        dashboard.Visibility = Visibility.Collapsed;
         panel.Visibility = Visibility.Visible;
-        status.Text = "Opening MyJob…";
+        status.Text = "Opening MyJobâ€¦";
         try
         {
             var info = await host.Request("native/status");
@@ -96,7 +106,7 @@ internal sealed class MyJobOverlay
                 default:
                     throw new InvalidOperationException("Open My Roster or My Time Punches before importing.");
             }
-            panel.Visibility = Visibility.Collapsed;
+            Hide();
             Changed?.Invoke();
         }
         catch (Exception error) { status.Text = error.Message; }

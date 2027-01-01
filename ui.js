@@ -766,6 +766,7 @@ el('openPunches').onclick = () => {
   if (!desktop) {message('Open the installed Windows app to read MyJob punches.', true); return;}
   desktop.postMessage({action:'show-punches', url:current.settings.url});
 };
+el('schedulePunches').onclick = el('openPunches').onclick;
 function pullRoster() {
   if (busy || pulling || !current) return;
   if (current.feed_saved) {

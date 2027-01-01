@@ -33,7 +33,7 @@ public partial class App : Application
         try
         {
             await host.Open(view);
-            var myJob = new MyJobOverlay(host, grid);
+            var myJob = new MyJobOverlay(host, grid, view);
             myJob.Changed = () => view.CoreWebView2.PostWebMessageAsJson("{\"synced\":true}");
             view.CoreWebView2.WebMessageReceived += async (_, messageEvent) =>
             {
