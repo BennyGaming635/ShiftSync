@@ -180,6 +180,21 @@ try {
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     if ($mutex) { $mutex.Dispose() }
 }
+if ($completed) {
+    $revolution = Join-Path $Install 'Revolution/ShiftSync.WinUI.exe'
+    if (Test-Path -LiteralPath $revolution -PathType Leaf) {
+        try {
+            $programs = [Environment]::GetFolderPath('Programs')
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut((Join-Path $programs 'Shift Sync Revolution (Beta).lnk'))
+            $shortcut.TargetPath = $revolution
+            $shortcut.WorkingDirectory = Split-Path -Parent $revolution
+            $shortcut.Save()
+        } catch {
+            Write-Warning 'Could not create the Revolution shortcut. Open it from the Shift Sync tray menu.'
+        }
+    }
+}
 if ($canRestart) { Start-Process -FilePath (Join-Path $Install 'ShiftSyncDesktop.exe') }
 
 if ($completed) {

@@ -37,6 +37,11 @@ internal sealed partial class ShiftSyncWindow
         notifications.Visible = true;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Shift Sync", null, (_, _) => ShowDashboard());
+        var revolution = Path.Combine(AppContext.BaseDirectory, "Revolution", "ShiftSync.WinUI.exe");
+        if (File.Exists(revolution))
+            menu.Items.Add("Open Shift Sync Revolution (Beta)", null, (_, _) =>
+                Process.Start(new ProcessStartInfo(revolution) { UseShellExecute = true }));
+
         menu.Items.Add("Refresh roster", null, (_, _) =>
         {
             refreshRequested = true;
