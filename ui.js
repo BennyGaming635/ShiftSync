@@ -611,19 +611,33 @@ form.onsubmit = async event => {
 };
 
 
-let showedAccountUpgrade = false;
+let lastAccountPrompt = "";
 function renderSecureSync(sync, available) {
   if (!sync) return;
   el('secureAccount').hidden = !available;
   el('secureAccount').disabled = sync.account_signing_in || sync.syncing;
-  const offerUpgrade = sync.linked && sync.account_available && !sync.account_signed_in &&
-    !localStorage.getItem('secureSyncAccountUpgradeShown');
-  if ((sync.account_required || offerUpgrade) && !showedAccountUpgrade && !document.querySelector('dialog[open]')) {
-    showedAccountUpgrade = true;
-    localStorage.setItem('secureSyncAccountUpgradeShown', '1');
-    el('secureSyncDialog').showModal();
+  const required = sync.account_required || (sync.account_cutover_live && !sync.account_signed_in);
+  const deadline = sync.account_deadline;
+  const days = sync.account_days_remaining;
+  const offerUpgrade = sync.linked && deadline && !sync.account_signed_in && Number.isInteger(days) && days > 0;
+  const reminder = el('secureAccountUpgradeNotice');
+  reminder.hidden = !offerUpgrade && !required;
+  if (required) reminder.textContent = 'SecureSync upgrade required. Sign in and link your recovery key to resume syncing.';
+  else if (offerUpgrade) {
+    const date = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'}).format(new Date(deadline));
+    reminder.textContent = days + (days === 1 ? ' day' : ' days') + ' until SecureSync requires an account. Upgrade by ' + date + '.';
   }
-  el('secureAccountUpgradeNotice').hidden = !offerUpgrade && !sync.account_required;
+  const localDay = new Date().toDateString();
+  const promptKey = required ? 'required' : deadline + ':' + localDay;
+  if ((required || (offerUpgrade && !sync.account_prompt_seen_today)) && lastAccountPrompt !== promptKey &&
+      !document.querySelector('dialog[open]')) {
+    lastAccountPrompt = promptKey;
+    el('secureSyncDialog').showModal();
+    if (!required) localRequest('/secure-sync', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'account-notice-seen',deadline})
+    }).catch(() => {});
+  }
   el('secureSetup').hidden = sync.linked || !available;
   el('secureLinked').hidden = !sync.linked;
   el('secureConflict').hidden = !sync.conflict;

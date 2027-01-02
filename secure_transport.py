@@ -94,13 +94,19 @@ def account_available(destination):
     import json
 
     if not destination:
-        return False
+        return {}
     health = destination.removesuffix('/api/vault') + '/api/health'
     try:
         with open_https(health, lambda url: url == health, timeout=8) as response:
-            return bool(json.loads(response.read(65536)).get('account'))
+            status = json.loads(response.read(65536))
+            if not isinstance(status, dict) or not status.get('account'):
+                return {}
+            days = status.get('accountDaysRemaining')
+            return {'available': True, 'deadline': status.get('accountDeadline'),
+                    'days': days if type(days) is int and 0 <= days <= 7 else None,
+                    'required': status.get('accountRequired') is True}
     except (OSError, ValueError, AttributeError):
-        return False
+        return {}
 
 
 def sign_in_account(destination, access=None):

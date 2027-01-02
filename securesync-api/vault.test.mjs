@@ -85,3 +85,16 @@ test('account enforcement permits legacy access during rollout and restricts lin
     assert.equal((await fetch(url, { headers: { ...headers, 'x-shiftsync-account': 'first' } })).status, 200);
   } finally { server.close(); }
 });
+
+test('the rollout counts down and starts enforcement at the exact UTC deadline', async () => {
+  const { rolloutStatus } = await import('./api/account-policy.mjs');
+  const deadline = '2027-01-09T11:00:00Z';
+  const env = { SECURESYNC_ACCOUNT_LINK_ENABLED: '1', SECURESYNC_ACCOUNT_REQUIRED_AFTER: deadline };
+  const end = Date.parse(deadline);
+  assert.deepEqual(rolloutStatus(end - 7 * 86400000, env, true),
+    { required: false, deadline, daysRemaining: 7 });
+  assert.deepEqual(rolloutStatus(end - 1, env, true), { required: false, deadline, daysRemaining: 1 });
+  assert.deepEqual(rolloutStatus(end, env, true), { required: true, deadline, daysRemaining: 0 });
+  assert.equal(rolloutStatus(end + 1, env, false).required, false);
+  assert.equal(rolloutStatus(end + 1, { ...env, SECURESYNC_ACCOUNT_REQUIRED_AFTER: '2027-02-30T11:00:00Z' }, true).required, false);
+});

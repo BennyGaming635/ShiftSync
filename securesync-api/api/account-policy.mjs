@@ -17,9 +17,21 @@ export function accountConfig() {
   return { secret, clientId, issuer: new URL(issuer).origin, portal: new URL(portal).origin };
 }
 
+export function rolloutStatus(now = Date.now(), env = process.env, configured = Boolean(accountConfig())) {
+  if (!configured || env.SECURESYNC_ACCOUNT_LINK_ENABLED !== '1')
+    return { required: false, deadline: null, daysRemaining: null };
+  const value = env.SECURESYNC_ACCOUNT_REQUIRED_AFTER ?? '';
+  const deadline = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value) ? Date.parse(value) : NaN;
+  const valid = Number.isFinite(deadline) && new Date(deadline).toISOString().replace('.000Z', 'Z') === value;
+  return {
+    required: env.SECURESYNC_REQUIRE_ACCOUNT === '1' || (valid && now >= deadline),
+    deadline: valid ? value : null,
+    daysRemaining: valid ? Math.max(0, Math.min(7, Math.ceil((deadline - now) / 86400000))) : null,
+  };
+}
+
 export function enforcementEnabled() {
-  return process.env.SECURESYNC_REQUIRE_ACCOUNT === '1' &&
-    process.env.SECURESYNC_ACCOUNT_LINK_ENABLED === '1' && Boolean(accountConfig());
+  return rolloutStatus().required;
 }
 
 export async function nativeAccount(token) {

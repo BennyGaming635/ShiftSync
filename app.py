@@ -102,7 +102,10 @@ secure_account_token = read_private(secure_account_path, '')
 secure_account_job = None
 secure_account_required = False
 secure_account_probe = None
-secure_account_available = False
+secure_account_rollout = {}
+secure_account_probe_next = 0
+secure_prompt_path = DATA / 'securesync-upgrade-reminder.dpapi'
+secure_prompt = read_private(secure_prompt_path, {})
 secure_connection = read_private(secure_connection_path, {})
 secure_worker = ThreadPoolExecutor(max_workers=1)
 secure_job = None
@@ -245,7 +248,13 @@ def secure_status():
             'last_sync': secure_connection.get('last_sync'),
             'conflict': secure_conflict, 'message': secure_message, 'account_required': secure_account_required,
             'account_signing_in': secure_account_job is not None,
-            'account_available': secure_account_available, 'account_signed_in': bool(secure_account_token)}
+            'account_available': bool(secure_account_rollout),
+            'account_deadline': secure_account_rollout.get('deadline'),
+            'account_days_remaining': secure_account_rollout.get('days'),
+            'account_cutover_live': secure_account_rollout.get('required', False),
+            'account_prompt_seen_today': secure_prompt == {
+                'deadline': secure_account_rollout.get('deadline'), 'day': datetime.now().astimezone().date().isoformat()},
+            'account_signed_in': bool(secure_account_token)}
 
 
 def secure_vault(key):
@@ -309,10 +318,15 @@ def finish_secure_check():
 
 def finish_secure_account():
     global secure_account_job, secure_account_token, secure_account_required, secure_message
-    global secure_account_probe, secure_account_available
+    global secure_account_probe, secure_account_rollout, secure_account_probe_next
     if secure_account_probe is not None and secure_account_probe.done():
-        secure_account_available = secure_account_probe.result()
+        status = secure_account_probe.result()
+        if status:
+            secure_account_rollout = status
         secure_account_probe = None
+    if secure_account_probe is None and secure_account_job is None and time.monotonic() >= secure_account_probe_next:
+        secure_account_probe = secure_worker.submit(account_available, secure_endpoint())
+        secure_account_probe_next = time.monotonic() + 300
     if secure_account_job is None or not secure_account_job.done():
         return
     job, secure_account_job = secure_account_job, None
@@ -329,7 +343,14 @@ def finish_secure_account():
 
 def secure_action(payload):
     global secure_connection, secure_message, secure_conflict, secure_account_job, secure_account_token, secure_account_required
+    global secure_prompt
     action = payload.get('action')
+    if action == 'account-notice-seen':
+        deadline = secure_account_rollout.get('deadline')
+        if deadline and payload.get('deadline') == deadline:
+            secure_prompt = {'deadline': deadline, 'day': datetime.now().astimezone().date().isoformat()}
+            write_private(secure_prompt_path, secure_prompt)
+        return {}
     if action == 'account':
         if secure_account_job is not None or secure_job is not None:
             raise ValueError('Wait for the current SecureSync action to finish.')
@@ -1627,7 +1648,6 @@ if __name__ == '__main__':
     if last_holiday_success:
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_holiday_success)).total_seconds()
         next_holiday_check = time.monotonic() + max(0, 86400 - elapsed)
-    secure_account_probe = secure_worker.submit(account_available, secure_endpoint())
     while not stop_server and (desktop is None or desktop.poll() is None):
         server.handle_request()
         if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
