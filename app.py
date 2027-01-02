@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
 from forecast import forecast_week
 from feature_flags import feature_flags
-from secure_transport import Vault, endpoint as secure_endpoint
+from secure_transport import AccountRequired, Vault, account_available, endpoint as secure_endpoint, sign_in_account
 from secure_vault import fingerprint, new_recovery_key
 from secure_reconcile import reconcile as reconcile_secure_snapshot
 from portable_backup import MAX_BYTES, seal, unseal
@@ -97,6 +97,12 @@ next_holiday_check = 0
 holiday_worker = ThreadPoolExecutor(max_workers=1)
 holiday_job = None
 secure_connection_path = DATA / 'securesync.dpapi'
+secure_account_path = DATA / 'securesync-account.dpapi'
+secure_account_token = read_private(secure_account_path, '')
+secure_account_job = None
+secure_account_required = False
+secure_account_probe = None
+secure_account_available = False
 secure_connection = read_private(secure_connection_path, {})
 secure_worker = ThreadPoolExecutor(max_workers=1)
 secure_job = None
@@ -237,14 +243,16 @@ def secure_payload():
 def secure_status():
     return {'linked': bool(secure_connection), 'syncing': secure_job is not None,
             'last_sync': secure_connection.get('last_sync'),
-            'conflict': secure_conflict, 'message': secure_message}
+            'conflict': secure_conflict, 'message': secure_message, 'account_required': secure_account_required,
+            'account_signing_in': secure_account_job is not None,
+            'account_available': secure_account_available, 'account_signed_in': bool(secure_account_token)}
 
 
 def secure_vault(key):
     address = secure_endpoint()
     if not feature_flags(secure_sync_available=bool(address))['secure_sync']:
         raise ValueError('SecureSync is not available in this build. Local backup is available in Settings.')
-    return Vault(address, key)
+    return Vault(address, key, secure_account_token)
 
 
 def save_secure_connection(key, revision, baseline):
@@ -270,7 +278,7 @@ def start_secure_check(preference='auto'):
 
 
 def finish_secure_check():
-    global secure_job, secure_message, secure_conflict, secure_next_check
+    global secure_job, secure_message, secure_conflict, secure_next_check, secure_account_required
     if secure_job is None or not secure_job[0].done():
         return
     (job, before, generation), secure_job = secure_job, None
@@ -289,20 +297,56 @@ def finish_secure_check():
         save_secure_connection(secure_connection['key'], result['revision'], result['baseline'])
         secure_conflict = ''
         secure_message = 'Encrypted snapshot synced.'
+        secure_account_required = False
         if generation != secure_change_generation:
             secure_next_check = time.monotonic()
     except (OSError, KeyError, TypeError, ValueError) as error:
+        if isinstance(error, AccountRequired):
+            secure_account_required = True
         secure_next_check = time.monotonic() + 60
         secure_message = str(error) if isinstance(error, ValueError) else 'SecureSync could not save this device’s data.'
 
 
+def finish_secure_account():
+    global secure_account_job, secure_account_token, secure_account_required, secure_message
+    global secure_account_probe, secure_account_available
+    if secure_account_probe is not None and secure_account_probe.done():
+        secure_account_available = secure_account_probe.result()
+        secure_account_probe = None
+    if secure_account_job is None or not secure_account_job.done():
+        return
+    job, secure_account_job = secure_account_job, None
+    try:
+        token = job.result()
+        write_private(secure_account_path, token)
+        secure_account_token = token
+        secure_account_required = False
+        secure_message = 'Account signed in.'
+        schedule_secure_sync()
+    except (OSError, ValueError, KeyError, TypeError):
+        secure_message = 'Clerk sign-in did not complete. Verify account setup and retry.'
+
+
 def secure_action(payload):
-    global secure_connection, secure_message, secure_conflict
+    global secure_connection, secure_message, secure_conflict, secure_account_job, secure_account_token, secure_account_required
     action = payload.get('action')
+    if action == 'account':
+        if secure_account_job is not None or secure_job is not None:
+            raise ValueError('Wait for the current SecureSync action to finish.')
+        address = secure_endpoint()
+        if not address:
+            raise ValueError('SecureSync is not available on this device.')
+        key = secure_connection.get('key') or str(payload.get('key', '')).strip()
+        vault = secure_vault(key) if key else None
+        secure_account_job = secure_worker.submit(sign_in_account, address, vault.access if vault else None)
+        secure_message = 'Complete account sign-in in your browser.'
+        return {}
     if action == 'disconnect':
-        if secure_job is not None:
+        if secure_job is not None or secure_account_job is not None:
             raise ValueError('Wait for the current sync to finish before disconnecting.')
         secure_connection_path.unlink(missing_ok=True)
+        secure_account_path.unlink(missing_ok=True)
+        secure_account_token, secure_account_required = '', False
         secure_connection, secure_message, secure_conflict = {}, '', ''
         return {}
     if action == 'reveal' and secure_connection:
@@ -1583,6 +1627,7 @@ if __name__ == '__main__':
     if last_holiday_success:
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_holiday_success)).total_seconds()
         next_holiday_check = time.monotonic() + max(0, 86400 - elapsed)
+    secure_account_probe = secure_worker.submit(account_available, secure_endpoint())
     while not stop_server and (desktop is None or desktop.poll() is None):
         server.handle_request()
         if settings['holiday_refresh'] and time.monotonic() >= next_holiday_check:
@@ -1592,12 +1637,13 @@ if __name__ == '__main__':
             start_update_check()
         finish_update_check()
         finish_update_download()
-        if secure_connection and time.monotonic() >= secure_next_check and not secure_conflict:
+        if secure_connection and time.monotonic() >= secure_next_check and not (secure_conflict or secure_account_required or secure_account_job):
             try:
                 start_secure_check()
             except ValueError:
                 secure_next_check = time.monotonic() + 300
         finish_secure_check()
+        finish_secure_account()
         if settings['feed'] and time.monotonic() >= next_poll:
             try:
                 pull()

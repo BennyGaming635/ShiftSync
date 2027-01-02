@@ -51,3 +51,37 @@ test('encrypted vaults enforce credential isolation and conditional writes', asy
     server.close();
   }
 });
+
+test('account enforcement permits legacy access during rollout and restricts linked vaults after cutover', async () => {
+  const credential = 'A'.repeat(43);
+  const path = vaultPath('Bearer ' + credential);
+  const binding = path.replace(/^v1\//, 'account-link/').replace(/\.vault$/, '.json');
+  const body = Buffer.concat([Buffer.from('ShiftSyncVault\x01'), Buffer.alloc(32)]);
+  const blobs = new Map([[path, body]]);
+  const storage = {
+    async get(name) {
+      const content = blobs.get(name);
+      return content ? { blob: { etag: '"revision"' }, stream: new Response(content).body } : null;
+    },
+    async put(name, content) { blobs.set(name, content); return { etag: '"created"' }; }
+  };
+  let enforcing = false;
+  const handler = createHandler(storage, {
+    required: () => enforcing, identify: async token => ({ first: 'user_first', second: 'user_second' })[token]
+  });
+  const server = createServer(handler).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}/api/vault`;
+  const headers = { Authorization: 'Bearer ' + credential };
+  try {
+    assert.equal((await fetch(url, { headers })).status, 200);
+    enforcing = true;
+    assert.equal((await fetch(url, { headers })).status, 428);
+    assert.equal((await fetch(url, { method: 'PUT', headers: { ...headers, 'x-shiftsync-account': 'first',
+      'If-None-Match': '*', 'Content-Type': 'application/octet-stream' }, body })).status, 428);
+    blobs.set(binding, JSON.stringify({ owner: 'user_first' }));
+    assert.equal((await fetch(url, { headers })).status, 403);
+    assert.equal((await fetch(url, { headers: { ...headers, 'x-shiftsync-account': 'second' } })).status, 403);
+    assert.equal((await fetch(url, { headers: { ...headers, 'x-shiftsync-account': 'first' } })).status, 200);
+  } finally { server.close(); }
+});

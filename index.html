@@ -317,6 +317,9 @@ main:has(#dashboard:not([hidden])){max-width:none;padding:0}
     <button id="secureCopyKey">Copy key</button>
   </div>
   <p id="secureStatusMessage" role="status"></p>
+  <p id="secureAccountUpgradeNotice" hidden>Link your recovery key to a Shift Sync account to prepare for the SecureSync upgrade.</p>
+  <button id="secureAccount" type="button">Sign in or upgrade SecureSync</button>
+  <a class="button" href="https://shiftsync.bgbs.au/account.html" target="_blank" rel="noopener">Manage account</a>
   <button id="secureLocalBackup">Use local backup instead</button>
 </dialog>
 <dialog id="backupDialog" aria-labelledby="backupTitle">

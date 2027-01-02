@@ -611,8 +611,19 @@ form.onsubmit = async event => {
 };
 
 
+let showedAccountUpgrade = false;
 function renderSecureSync(sync, available) {
   if (!sync) return;
+  el('secureAccount').hidden = !available;
+  el('secureAccount').disabled = sync.account_signing_in || sync.syncing;
+  const offerUpgrade = sync.linked && sync.account_available && !sync.account_signed_in &&
+    !localStorage.getItem('secureSyncAccountUpgradeShown');
+  if ((sync.account_required || offerUpgrade) && !showedAccountUpgrade && !document.querySelector('dialog[open]')) {
+    showedAccountUpgrade = true;
+    localStorage.setItem('secureSyncAccountUpgradeShown', '1');
+    el('secureSyncDialog').showModal();
+  }
+  el('secureAccountUpgradeNotice').hidden = !offerUpgrade && !sync.account_required;
   el('secureSetup').hidden = sync.linked || !available;
   el('secureLinked').hidden = !sync.linked;
   el('secureConflict').hidden = !sync.conflict;
@@ -624,6 +635,7 @@ function renderSecureSync(sync, available) {
   put('secureStatusMessage',!available ? 'SecureSync is unavailable in this build. Local backup is available.' :
     sync.syncing ? 'Syncing encrypted snapshot…' : sync.message || '');
 }
+el('secureAccount').onclick = () => runSecureAction('account');
 el('openSecureSync').onclick = () => {
   el('settingsDialog').close();
   renderSecureSync(current.secure_sync,current.features?.secure_sync);
@@ -645,6 +657,7 @@ async function runSecureAction(action) {
     return;
   }
   const data = {action};
+  if (action === 'account') data.key = el('secureJoinKey').value;
   if (action === 'join') {
     data.key = el('secureJoinKey').value;
     data.replace = el('secureReplace').checked;

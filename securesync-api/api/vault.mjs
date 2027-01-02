@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { bindingPath, enforcementEnabled, linkedOwner, nativeAccount } from './account-policy.mjs';
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 
 export const maxSnapshot = 3 * 1024 * 1024;
@@ -44,7 +45,9 @@ async function readUpload(request) {
   return content.subarray(0, header.length).equals(header) ? content : null;
 }
 
-export function createHandler(storage = { get, put }) {
+export function createHandler(storage = { get, put }, policy = {}) {
+  const required = policy.required ?? enforcementEnabled;
+  const identify = policy.identify ?? nativeAccount;
   return async function handleVault(request, response) {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -55,6 +58,31 @@ export function createHandler(storage = { get, put }) {
     const file = vaultPath(request.headers.authorization);
     if (!file) return reply(response, 401, 'A vault access credential is required.');
     try {
+      if (required()) {
+        const owner = await linkedOwner(file, storage);
+        const account = await identify(request.headers['x-shiftsync-account']);
+        if (owner && owner !== account)
+          return reply(response, 403, 'Sign in to the account linked to this vault.');
+        if (!owner) {
+          const creating = request.method === 'PUT' && requestCondition(request.headers)?.allowOverwrite === false;
+          if (!account || !creating)
+            return reply(response, 428, 'Upgrade SecureSync and link your recovery key to your account.');
+          const existing = await storage.get(file, { access: 'private', useCache: false });
+          if (existing) {
+            await existing.stream?.cancel();
+            return reply(response, 428, 'Link this existing vault before continuing.');
+          }
+          const content = await readUpload(request);
+          if (!content) return reply(response, 400, 'Invalid encrypted snapshot.');
+          await storage.put(bindingPath(file), JSON.stringify({ owner: account }), {
+            access: 'private', addRandomSuffix: false, allowOverwrite: false, contentType: 'application/json'
+          });
+          const saved = await storage.put(file, content, { access: 'private', addRandomSuffix: false,
+            contentType: 'application/octet-stream', allowOverwrite: false });
+          response.setHeader('ETag', saved.etag);
+          return reply(response, 204);
+        }
+      }
       if (request.method === 'GET') {
         const previous = request.headers['if-none-match'];
         const blob = await storage.get(file, { access: 'private', useCache: false, headers: { 'Accept-Encoding': 'identity' },

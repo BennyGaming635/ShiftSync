@@ -1,6 +1,7 @@
 import { verifyToken } from '@clerk/backend';
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { vaultPath } from './vault.mjs';
+import { bindingPath, nativeAccount } from './account-policy.mjs';
 
 const site = 'https://shiftsync-securesync.vercel.app';
 const privateBlob = { access: 'private', useCache: false };
@@ -21,7 +22,7 @@ function reply(response, status) {
 }
 
 export function createLinkHandler({
-  authenticate = account, storage = { get, put },
+  authenticate = account, authenticateNative = nativeAccount, storage = { get, put },
   enabled = () => process.env.SECURESYNC_ACCOUNT_LINK_ENABLED === '1'
 } = {}) {
   return async (request, response) => {
@@ -31,14 +32,15 @@ export function createLinkHandler({
       response.setHeader('Allow', 'POST');
       return reply(response, 405);
     }
-    if (request.headers.origin !== site) return reply(response, 403);
+    const browser = request.headers.origin === site;
+    if (request.headers.origin && !browser) return reply(response, 403);
     const token = /^Bearer ([A-Za-z0-9_.-]{1,8192})$/.exec(request.headers.authorization ?? '')?.[1];
     const file = vaultPath('Bearer ' + request.headers['x-shiftsync-vault-credential']);
     if (!token || !file) return reply(response, 401);
     let owner;
-    try { owner = await authenticate(token); } catch { return reply(response, 401); }
+    try { owner = await (browser ? authenticate : authenticateNative)(token); } catch { return reply(response, 401); }
     if (!owner) return reply(response, 401);
-    const binding = file.replace(/^v1\//, 'account-link/').replace(/\.vault$/, '.json');
+    const binding = bindingPath(file);
     try {
       const vault = await storage.get(file, privateBlob);
       if (!vault) return reply(response, 404);
