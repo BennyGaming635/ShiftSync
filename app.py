@@ -101,6 +101,7 @@ secure_connection = read_private(secure_connection_path, {})
 secure_worker = ThreadPoolExecutor(max_workers=1)
 secure_job = None
 secure_next_check = 0
+secure_change_generation = 0
 secure_message = ''
 secure_conflict = ''
 update_worker = ThreadPoolExecutor(max_workers=1)
@@ -201,6 +202,20 @@ def restore_backup(payload, *, preserve_device=False):
     settings = restored
     roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = loaded
     next_poll = 0
+    if not preserve_device:
+        schedule_secure_sync()
+
+
+def schedule_secure_sync():
+    global secure_next_check, secure_change_generation
+    if secure_connection:
+        secure_change_generation += 1
+        secure_next_check = time.monotonic()
+
+
+def save_synced(path, value):
+    write_private(path, value)
+    schedule_secure_sync()
 
 
 def secure_payload():
@@ -250,15 +265,15 @@ def start_secure_check(preference='auto'):
     vault = secure_vault(secure_connection['key'])
     payload = secure_payload()
     secure_job = (secure_worker.submit(reconcile_secure_snapshot, vault, dict(secure_connection), payload, preference),
-                  fingerprint(payload))
+                  fingerprint(payload), secure_change_generation)
     secure_next_check = time.monotonic() + 300
 
 
 def finish_secure_check():
-    global secure_job, secure_message, secure_conflict
+    global secure_job, secure_message, secure_conflict, secure_next_check
     if secure_job is None or not secure_job[0].done():
         return
-    (job, before), secure_job = secure_job, None
+    (job, before, generation), secure_job = secure_job, None
     try:
         result = job.result()
         if result.get('conflict'):
@@ -274,7 +289,10 @@ def finish_secure_check():
         save_secure_connection(secure_connection['key'], result['revision'], result['baseline'])
         secure_conflict = ''
         secure_message = 'Encrypted snapshot synced.'
+        if generation != secure_change_generation:
+            secure_next_check = time.monotonic()
     except (OSError, KeyError, TypeError, ValueError) as error:
+        secure_next_check = time.monotonic() + 60
         secure_message = str(error) if isinstance(error, ValueError) else 'SecureSync could not save this device’s data.'
 
 
@@ -324,7 +342,7 @@ def switch_country(country):
                | COUNTRY_OPTIONS[country] | profiles.get(country, {})
                | {'country': country, 'country_profiles': profiles})
     data = load_country_data(country)
-    write_private(state_path, updated)
+    save_synced(state_path, updated)
     settings = updated
     roster_path, roster_state, shifts, history_path, history, payslips_path, payslips, reminded_path, reminded = data
     next_poll = time.monotonic()
@@ -483,7 +501,7 @@ def week_of(day):
 
 def save_roster(updated):
     global roster_state, shifts
-    write_private(roster_path, updated)
+    save_synced(roster_path, updated)
     roster_state, shifts = updated, updated['shifts']
 
 
@@ -628,7 +646,7 @@ def save_punches(payload):
     page = payload.get('url', '')
     if valid_portal(page):
         updated = {**settings, 'punches_page': page}
-        write_private(state_path, updated)
+        save_synced(state_path, updated)
         settings.update(updated)
     summary = f'Imported {len(entries)} punches for the week of {week}.'
     if incomplete:
@@ -655,7 +673,7 @@ def setup_workbook(choice):
         updated = {**settings, 'tracker_file': ''}
     else:
         raise ValueError('Choose the existing tracker or create a simple workbook.')
-    write_private(state_path, updated)
+    save_synced(state_path, updated)
     settings.update(updated)
 
 
@@ -969,7 +987,7 @@ def save_roster_page(url):
         return
     if settings['roster_page'] != url:
         updated = {**settings, 'roster_page': url}
-        write_private(state_path, updated)
+        save_synced(state_path, updated)
         settings.update(updated)
 
 
@@ -1046,7 +1064,7 @@ def save_store(name, profile):
             raise ValueError('Choose a local holiday region within the current country profile.')
         stores[store_key(name)] = valid
     updated = {**settings, 'stores': stores}
-    write_private(state_path, updated)
+    save_synced(state_path, updated)
     settings.update(updated)
 
 
@@ -1058,7 +1076,7 @@ def save_payslip(week, payload):
         updated.pop(week, None)
     else:
         updated[week] = validate_payslip(week, payload)
-    write_private(payslips_path, updated)
+    save_synced(payslips_path, updated)
     payslips.clear()
     payslips.update(updated)
 
@@ -1442,7 +1460,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Set the combo reminder 5 to 240 minutes before the shift.')
                 if updated['holiday_refresh'] and not settings['holiday_refresh']:
                     next_holiday_check = 0
-                write_private(state_path, updated)
+                save_synced(state_path, updated)
                 settings = updated
                 next_poll = time.monotonic() + updated['interval'] * 60
             elif self.path == '/desktop-roster':
@@ -1511,7 +1529,7 @@ class Handler(BaseHTTPRequestHandler):
                     if update_download is not None or update_stage is not None:
                         raise ValueError('Close Shift Sync to discard the downloaded update before switching channels.')
                     updated = settings | {'update_channel': channel}
-                    write_private(state_path, updated)
+                    save_synced(state_path, updated)
                     settings = updated
                     update_result = {}
                     set_update_progress({})
