@@ -3,7 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
-  "engines": { "node": "22.x" },
-  "dependencies": { "@vercel/blob": "3.0.1" }
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@clerk/backend": "3.41.0",
+    "@vercel/blob": "3.0.1"
+  }
 }
